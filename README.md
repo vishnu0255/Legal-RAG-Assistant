@@ -74,7 +74,7 @@ Evaluated on 20 questions: 18 in scope and 2 out of scope (one out-of-domain, on
 | `chunk_documents.py` | Splits pages into 512-token chunks |
 | `load_to_qdrant.py` | Embeds the chunks (dense + BM25) and loads them into Qdrant |
 | `eval_calc_mrr_topk.py` | Retrieval evaluation: hit@10 and MRR for dense, sparse and hybrid |
-| `basic_rag_pipeline.py` | Hybrid retrieval + answer generation with citations (prompt v3.1); writes answers for review |
+| `basic_rag_pipeline.py` | Hybrid retrieval + answer generation with citations ; writes answers for review |
 | `cache.py` | Redis answer cache |
 | `eval_mrr_topk.json` | 20 evaluation questions with gold pages |
 | `docker-compose.yml` | Qdrant and Redis |
