@@ -1,0 +1,262 @@
+[
+  {
+    "question_number": 1,
+    "question": "When is input tax credit blocked?",
+    "document_id": "CGST-act",
+    "chapter": "Chapter V",
+    "paragraphs": [
+      "Section 17(5)"
+    ],
+    "page_numbers": [32, 33, 34]
+  },
+  {
+    "question_number": 2,
+    "question": "I'm starting a business selling goods online. In which cases must I register under GST?",
+    "document_id": "CGST-act",
+    "chapter": "Chapter VI",
+    "paragraphs": [
+      "Section 24",
+      "Section 22"
+    ],
+    "page_numbers": [36, 37, 38]
+  },
+  {
+    "question_number": 3,
+    "question": "What are a contract of indemnity and a contract of guarantee?",
+    "document_id": "contract-act",
+    "chapter": "Chapter VIII",
+    "paragraphs": [
+      "Section 124",
+      "Section 126"
+    ],
+    "page_numbers": [34]
+  },
+  {
+    "question_number": 4,
+    "question": "A contract says I'll pay only if a certain event happens, and that event becomes impossible. Is the contract void?",
+    "document_id": "contract-act",
+    "chapter": "Chapter III",
+    "paragraphs": [
+      "Section 32",
+      "Section 35"
+    ],
+    "page_numbers": [20, 21]
+  },
+  {
+    "question_number": 5,
+    "question": "What responsibilities are placed solely on sellers in the GeM terms?",
+    "document_id": "GeM-Contract",
+    "chapter": "Section 3.A",
+    "paragraphs": [
+      "Section 3.A(iii)",
+      "Section 3.A(v)",
+      "Section 3.A(vii)",
+      "Section 3.A(x)"
+    ],
+    "page_numbers": [4, 5, 6]
+  },
+  {
+    "question_number": 6,
+    "question": "Which documents are part of the contract?",
+    "document_id": "GeM-Contract",
+    "chapter": "Section 5",
+    "paragraphs": [
+      "Section 5"
+    ],
+    "page_numbers": [23, 24]
+  },
+  {
+    "question_number": 7,
+    "question": "Which documents are part of the contract generated through GeM?",
+    "document_id": "GeM-Contract",
+    "chapter": "Section 5",
+    "paragraphs": [
+      "Section 5"
+    ],
+    "page_numbers": [23, 24]
+  },
+  {
+    "question_number": 8,
+    "question": "In the Shree Hanuman Cotton Mills case, which questions were argued before the Supreme Court?",
+    "document_id": "M_S_Kailash_Nath_Associates_vs_Delhi_Development_Authority_Anr_on_9_January_2015",
+    "chapter": null,
+    "paragraphs": [
+      "Paragraph 39"
+    ],
+    "page_numbers": [18, 19]
+  },
+  {
+    "question_number": 9,
+    "question": "Which judgments are mentioned in Anandram Mangturam v. Bholaram Tanumal?",
+    "document_id": "M_S_Kailash_Nath_Associates_vs_Delhi_Development_Authority_Anr_on_9_January_2015",
+    "chapter": null,
+    "paragraphs": [
+      "Paragraph 19",
+      "Paragraph 23"
+    ],
+    "page_numbers": [8, 9]
+  },
+  {
+    "question_number": 10,
+    "question": "What is the GST rate on restaurant services?",
+    "document_id": null,
+    "chapter": null,
+    "paragraphs": [],
+    "page_numbers": []
+  },
+  {
+    "question_number": 11,
+    "question": "What all is considered as \"plant\"?",
+    "document_id": "tax_credit_judgement",
+    "chapter": null,
+    "paragraphs": [
+      "Paragraph 9(b)",
+      "Paragraph 48",
+      "Paragraph 49",
+      "Paragraph 50",
+      "Paragraph 51",
+      "Paragraph 52",
+      "Paragraph 53"
+    ],
+    "page_numbers": [17, 18, 19, 20, 21, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74]
+  },
+  {
+    "question_number": 12,
+    "question": "What is the difference between the state rule and the general rule for Section 5 of the Contract Act?",
+    "document_id": "contract-act",
+    "chapter": "Chapter I",
+    "paragraphs": [
+      "Section 5",
+      "Uttar Pradesh State Amendment Explanation"
+    ],
+    "page_numbers": [12]
+  },
+  {
+    "question_number": 13,
+    "question": "What is the difference between the powers of a Principal Chief Commissioner and an Assistant Commissioner?",
+    "document_id": "CGST-act",
+    "chapter": "Chapter II",
+    "paragraphs": [
+      "Section 5",
+      "Section 3"
+    ],
+    "page_numbers": [21]
+  },
+  {
+    "question_number": 14,
+    "question": "How do the obligations of the buyer differ from those of the seller under the GeM terms?",
+    "document_id": "GeM-Contract",
+    "chapter": "Section 3.A & Section 3.B",
+    "paragraphs": [
+      "Section 3.A(i)-(xx)",
+      "Section 3.B(i)-(xi)"
+    ],
+    "page_numbers": [4, 5, 6, 7, 8, 9, 10, 11]
+  },
+  {
+    "question_number": 15,
+    "question": "What is Section 74 of the Contract Act, and how is it used in other case judgments?",
+    "document_id": [
+      "contract-act",
+      "M_S_Kailash_Nath_Associates_vs_Delhi_Development_Authority_Anr_on_9_January_2015"
+    ],
+    "chapter": [
+      "Chapter VI",
+      null
+    ],
+    "paragraphs": [
+      [
+        "Section 74"
+      ],
+      [
+        "Paragraph 30",
+        "Paragraph 43"
+      ]
+    ],
+    "page_numbers": [
+      [
+        31,
+        32
+      ],
+      [
+        12,
+        13,
+        20
+      ]
+    ]
+  },
+  {
+    "question_number": 16,
+    "question": "What is the definition of \"plant\", and how is it used in giving the judgment?",
+    "document_id": [
+      "CGST-act",
+      "tax_credit_judgement"
+    ],
+    "chapter": [
+      "Chapter V",
+      null
+    ],
+    "paragraphs": [
+      [
+        "Section 17(5)",
+        "Explanation to Section 17"
+      ],
+      [
+        "Paragraph 52",
+        "Paragraph 53",
+        "Paragraph 54"
+      ]
+    ],
+    "page_numbers": [
+      [
+        33,
+        34
+      ],
+      [
+        73,
+        74
+      ]
+    ]
+  },
+  {
+    "question_number": 17,
+    "question": "Within how many days must a recipient pay the supplier to avoid reversal of input tax credit under Section 16(2), and what happens if payment is delayed beyond that period?",
+    "document_id": "CGST-act",
+    "chapter": "Chapter V",
+    "paragraphs": [
+      "Second and Third Provisos to Section 16(2)"
+    ],
+    "page_numbers": [30, 31]
+  },
+  {
+    "question_number": 18,
+    "question": "Under what specific exceptions can input tax credit still be claimed on motor vehicles under Section 17(5)(a) of the CGST Act?",
+    "document_id": "CGST-act",
+    "chapter": "Chapter V",
+    "paragraphs": [
+      "Section 17(5)(a)(A)",
+      "Section 17(5)(a)(B)",
+      "Section 17(5)(a)(C)"
+    ],
+    "page_numbers": [32]
+  },
+  {
+    "question_number": 19,
+    "question": "What steps and timelines apply when a GeM seller fails to deliver goods within the agreed delivery period, including liquidated damages and contract termination?",
+    "document_id": "GeM-Contract",
+    "chapter": "Section 15 & Section 19",
+    "paragraphs": [
+      "Clause 15(iii)",
+      "Clause 19"
+    ],
+    "page_numbers": [31, 34]
+  },
+  {
+    "question_number": 20,
+    "question": "What is the penalty for late filing of GST returns under Section 74 of the Indian Contract Act?",
+    "document_id": null,
+    "chapter": null,
+    "paragraphs": [],
+    "page_numbers": []
+  }
+]

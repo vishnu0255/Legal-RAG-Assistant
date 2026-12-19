@@ -1,0 +1,16 @@
+pypdf
+tiktoken
+langchain_text_splitters
+pymupdf
+openai
+dotenv
+qdrant_client
+fastembed
+fastapi
+langchain
+uvicorn
+pydentic
+redis
+FlagEmbedding
+langgraph
+python-dotenv

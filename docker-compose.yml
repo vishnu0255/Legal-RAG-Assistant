@@ -1,0 +1,39 @@
+services:
+  # 📁 UNIFIED RETRIEVAL ENGINE: Handles BOTH Dense Vectors (Meaning) & Sparse Vectors (Keywords)
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    container_name: rag_vector_db
+    ports:
+      - "127.0.0.1:6333:6333" # HTTP API Port & Web Dashboard Access
+      - "127.0.0.1:6334:6334" # gRPC Port (Exclusively for high-speed Python queries)
+    volumes:
+      - qdrant_data:/qdrant/storage
+    restart: unless-stopped
+
+  # 💾 FAST PATH CACHE: Low-latency in-memory prompt lookup & semantic verification engine
+  redis:
+    image: redis:7.2-alpine
+    container_name: rag_prompt_cache
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "127.0.0.1:6379:6379" # Standard Redis operational port
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+  # 🐇 ASYNCHRONOUS TELEMETRY BUS: Fire-and-forget message broker for background evaluations
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: rag_message_broker
+    ports:
+      - "127.0.0.1:5672:5672"   # Broker core connection network wire protocol
+      - "127.0.0.1:15672:15672" # Web Administration Dashboard Console (guest / guest credentials)
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    restart: unless-stopped
+
+volumes:
+  qdrant_data:
+  redis_data:
+  rabbitmq_data:
