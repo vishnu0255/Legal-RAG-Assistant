@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from fastembed import SparseTextEmbedding
 from openai import OpenAI
 from qdrant_client import QdrantClient, models
+from cache import (get_cache,set_cache,create_response_cache_key)
 
 load_dotenv()
 
@@ -21,12 +22,15 @@ HYBRID_K = 10
 K_VAL = 60
 LLM_TIMEOUT_SEC = 60.0
 EVAL_FILE = Path("eval_mrr_topk.json")
-GEN_CSV_FILE = "rag_generation_manual_review.csv"
+GEN_CSV_FILE = "rag_generation_manual_review_30Q.csv"
+PROMPT_VERSION = 3.1
+CACHE_VERSION = str(PROMPT_VERSION) + "|" + LLM_MODEL + "|" + str(TOP_K) + "|" + str(HYBRID_K)
 
 if not os.getenv("OPENAI_API_KEY"):
     raise SystemExit("OPENAI_API_KEY not found - add it to your .env file or set it in the environment")
 
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
+CACHE_ENABLED = os.environ.get("CACHE_ENABLED")
 openai_client = OpenAI()
 bm25 = SparseTextEmbedding(model_name=SPARSE_MODEL)
 qdrant = QdrantClient(host="127.0.0.1", port=6333)
@@ -180,10 +184,29 @@ def to_display(answer: str, sources_by_id: dict) -> str:
     return CITE_RE.sub(repl, answer)
 
 
-def rag_pipeline_stream(question: str):
+def rag_pipeline_stream(question: str,use_cache:bool):
+    sources_by_id = {}
+    tokens=[]
+    cached = None
+
     try:
         pipeline_start = time.perf_counter()
         print(f"\nQuestion: {question}")
+
+        if CACHE_ENABLED == "True" and use_cache:
+            cache_key = (create_response_cache_key(CACHE_VERSION,question))
+            cached = get_cache(cache_key)
+
+        if CACHE_ENABLED == "True" and use_cache and cached is not None:
+            # Send retrieved source metadata to frontend before tokens start
+            yield f"data: {json.dumps({'type': 'sources', 'sources': cached['top_docs']})}\n\n"
+            yield f"data: {json.dumps({'type': 'final_answer', 'content': cached['answer']})}\n\n"
+
+            pipeline_end = time.perf_counter()
+            print(f"Time for total redis cache is {(pipeline_end - pipeline_start):0.4f} seconds")
+
+            yield "data: [DONE]\n\n"
+            return
 
         # 1. Dense search
         dense_query = openai_client.embeddings.create(
@@ -216,6 +239,7 @@ def rag_pipeline_stream(question: str):
         top_docs = RRF_fetch(dense_hits, sparse_hits, top_k=HYBRID_K)
         for i, pt in enumerate(top_docs, start=1):
             pt["id"] = f"S{i}"
+            sources_by_id[pt["id"]] = pt
 
         retrieval_sec = time.perf_counter() - pipeline_start
 
@@ -232,12 +256,24 @@ def rag_pipeline_stream(question: str):
                 ttft = time.perf_counter() - gen_start
                 print(f"LLM time to first token is {ttft:0.4f} seconds")
                 first_token_logged = True
+
             yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
+            tokens.append(token)
+
+        raw_answer = "".join(tokens).strip()
+
+        if raw_answer.startswith("Not covered:") and not CITE_RE.search(raw_answer):
+            raw_answer = "Answer not found."
+
+        display_answer = to_display(raw_answer, sources_by_id)
 
         gen_end = time.perf_counter()
+        if CACHE_ENABLED == "True" and use_cache:
+            set_cache(cache_key,{'top_docs':top_docs,'answer': display_answer},ttl=86400)
         print(f"Time taken for full generation is {gen_end - gen_start:0.4f} seconds")
         print(f"Total pipeline time is {gen_end - pipeline_start:0.4f} seconds")
 
+        yield f"data: {json.dumps({'type': 'final_answer', 'content': display_answer})}\n\n"
         yield "data: [DONE]\n\n"
 
     except Exception as e:
@@ -291,8 +327,9 @@ def run_generation_eval():
             tokens = []
             sources = []
             sources_by_id = {}
+            display_answer = ""
 
-            for event in rag_pipeline_stream(question):
+            for event in rag_pipeline_stream(question,False):
                 if not event.startswith("data: "):
                     continue
 
@@ -315,15 +352,14 @@ def run_generation_eval():
                     tokens.append(data["content"])
                 elif data["type"] == "error":
                     tokens.append(f"ERROR: {data['detail']}")
+                elif data["type"] == "final_answer":
+                    display_answer = data["content"]
 
             total_time = round(time.perf_counter() - t_start, 3)
             raw_answer = "".join(tokens).strip()
 
-            if raw_answer.startswith("Not covered:") and not CITE_RE.search(raw_answer):
-                raw_answer = "Answer not found."
-
             n_cites, n_invalid, n_uncited = check_citations(raw_answer, len(sources_by_id))
-            display_answer = to_display(raw_answer, sources_by_id)
+
             total_cites += n_cites
             total_invalid += n_invalid
             total_uncited += n_uncited

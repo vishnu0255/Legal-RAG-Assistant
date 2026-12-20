@@ -6,21 +6,18 @@ import redis
 
 REDIS_URL = os.getenv(
     "REDIS_URL",
-    "redis://localhost:6379/0"
+    "redis://127.0.0.1:6379/0"
 )
-
 
 redis_client = redis.Redis.from_url(
     REDIS_URL,
     decode_responses=True
 )
 
-def create_response_cache_key(question):
+def create_response_cache_key(cache_version,question):
     #Without normalization, these requests would produce different hashes:
     normalized = (
-        question
-        .strip()
-        .lower()
+        cache_version + "|" + (question.strip().lower())
     )
 
     digest = hashlib.sha256(
