@@ -258,5 +258,175 @@
     "chapter": null,
     "paragraphs": [],
     "page_numbers": []
+  },
+  {
+    "question_number": 21,
+    "question": "what did counsel argue are immovable goods and what is the tax rule for them according to CGST Act?",
+    "document_id": [
+      "CGST-act",
+      "tax_credit_judgement"
+    ],
+    "chapter": [
+      "Chapter V",
+      null
+    ],
+    "paragraphs": [
+      [
+        "Section 17(5)(c)(d)"
+      ],
+      [
+        "Paragraph 16(c)"
+      ]
+    ],
+    "page_numbers": [
+      [
+        33
+      ],
+      [
+        27
+      ]
+    ]
+  },
+  {
+    "question_number": 22,
+    "question": "what is the definition of reverse charge accroding to CGST Act and what is the conclusion drawn from it in judgement?",
+    "document_id": [
+      "CGST-act",
+      "tax_credit_judgement"
+    ],
+    "chapter": [
+      "Chapter I",
+      null
+    ],
+    "paragraphs": [
+      [
+        "Section 2(98)"
+      ],
+      [
+        "Paragraph 26"
+      ]
+    ],
+    "page_numbers": [
+      [
+        18
+      ],
+      [
+        36
+      ]
+    ]
+  },
+{
+    "question_number": 23,
+    "question": "what is section 20 of the contract act and what is the argument made in the judgement based on it?",
+    "document_id": [
+      "contract-act",
+      "M_S_Kailash_Nath_Associates_vs_Delhi_Development_Authority_Anr_on_9_January_2015"
+    ],
+    "chapter": [
+      "Chapter II",
+      null
+    ],
+    "paragraphs": [
+      [
+        "Section 20"
+      ],
+      [
+        "Paragraph 14",
+        "Paragraph 17"
+      ]
+    ],
+    "page_numbers": [
+      [
+        16
+      ],
+      [
+        7
+      ]
+    ]
+  },
+  {
+    "question_number": 24,
+    "question": "what is the section mentioned in Fateh Chand v. Balkishan Das judgement and what is the definition of that section from contract act?",
+    "document_id": [
+      "contract-act",
+      "M_S_Kailash_Nath_Associates_vs_Delhi_Development_Authority_Anr_on_9_January_2015"
+    ],
+    "chapter": [
+      "Chapter VI",
+      null
+    ],
+    "paragraphs": [
+      [
+        "Section 74"
+      ],
+      [
+        "Paragraph 34"
+      ]
+    ],
+    "page_numbers": [
+      [
+        31
+      ],
+      [
+        14
+      ]
+    ]
+  },
+  {
+    "question_number": 25,
+    "question": "what is the elimination rule while creating bid on GeM?",
+    "document_id": "GeM-Contract",
+    "chapter": "Section 4",
+    "paragraphs": [
+      "Section 4(u)"
+    ],
+    "page_numbers": [21]
+  },
+  {
+    "question_number": 26,
+    "question": "What is the warrenty period for goods ?",
+    "document_id": "GeM-Contract",
+    "chapter": "Section 10",
+    "paragraphs": [
+      "Clause 10(i)"
+    ],
+    "page_numbers": [28]
+  },
+  {
+    "question_number": 27,
+    "question": "How much interest will be paid on delayed refund?",
+    "document_id": "CGST-act",
+    "chapter": "CHAPTER XI",
+    "paragraphs": [
+      "Section 56"
+    ],
+    "page_numbers": [61,62]
+  },
+  {
+    "question_number": 28,
+    "question": "what is Bailment , bailor and bailee and when gratuitous bailment is terminated?",
+    "document_id": "contract-act",
+    "chapter": "CHAPTER X",
+    "paragraphs": [
+      "Section 148",
+      "Section 162"
+    ],
+    "page_numbers": [39,41]
+  },
+  {
+    "question_number": 29,
+    "question": "What is the income tax deduction for health insurance under Section 80D?",
+    "document_id": null,
+    "chapter": null,
+    "paragraphs": [],
+    "page_numbers": []
+  },
+  {
+    "question_number": 30,
+    "question": "Which judgement is based on the section 80 of the cgst act?",
+    "document_id": null,
+    "chapter": null,
+    "paragraphs": [],
+    "page_numbers": []
   }
 ]
