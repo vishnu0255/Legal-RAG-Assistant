@@ -11,7 +11,7 @@ Stack: Python, Qdrant, OpenAI (gpt-4o-mini), Docker, Redis, BM25 (fastembed), Fa
   - **Grounded answers with citations:** short source ids, every citation checked against the retrieved sources; the final answer maps ids to readable [Doc, Page, Chunk] citations
   - **Refusal handling:** "Answer not found." for out-of-scope questions, with a code-level check
   - **Streaming answers** (SSE): sources, timing, tokens, then a final answer event
-  - **Evaluation harness:** 30 questions with gold pages (20 scored, 10 new being scored), hit@10 and MRR script, manual answer scoring
+  - **Evaluation harness:** 30 questions with gold pages (all scored), hit@10 and MRR script, manual answer scoring
   - **Redis answer cache:** versioned cache key (prompt version, model and retrieval settings), 1-day expiry, switched on or off with `CACHE_ENABLED`; evaluation runs always skip the cache
   - **FastAPI:** `/query` streams answers from the same pipeline the evaluation uses
   - **Agentic RAG (in progress):** LangGraph with query rewriting, decomposition, self-check and a circuit breaker
@@ -27,36 +27,37 @@ The system has three layers:
 
 ## Results
 
-Evaluated on 20 questions: 18 in scope and 2 out of scope (one out-of-domain, one false premise). Results for the 10 new questions will be added after scoring.
+Evaluated on 30 questions: 26 in scope (6 of them need two documents) and 4 out of scope.
 
 | Metric | Value |
 |---|---|
-| Hit@10 – any gold page in top 10 (in-scope) | 17/18 (94%) |
-| MRR (hybrid@10) | 0.787 |
-| Retrieval fully successful (strict) | 12/20 (60%) |
-| Retrieval at least partly on gold (in-scope) | 16/18 (89%) |
-| Generation fully correct (strict) | 9/20 (45%) |
-| Generation fully or partly correct | 18/20 (90%) |
-| Out-of-scope questions correctly refused | 2/2 |
-| Answers with unsupported claims | 1/20 |
+| Hit@10 – any gold page in top 10 (in-scope) | 25/26 (96%) |
+| MRR (hybrid@10) | 0.742 |
+| Cross-document questions with both sources in top 10 | 1/6 (17%) |
+| Retrieval fully successful (strict) | 19/30 (63%) |
+| Retrieval at least partly on gold (in-scope) | 24/26 (92%) |
+| Generation fully correct (strict) | 16/30 (53%) |
+| Generation fully or partly correct | 28/30 (93%) |
+| Out-of-scope questions correctly refused | 4/4 |
+| Answers with unsupported claims (checked on the first 20 questions) | 1/20 |
 
 "Strict" means all required content is present. Hit@10 counts any gold page in the top 10, so it is more lenient.
 
 **Key findings**
-- Only 1 of 20 answers states something the sources do not support.
-- Most partial answers come from list-type, comparison or cross-document questions where the top 10 chunks cannot hold the whole answer.
+- Hit@10 hides a cross-document gap: it is 96% overall, but only 1 of 6 cross-document questions had both sources in the top 10. In the other 5, the judgment was retrieved and the Act was not.
+- This affects the answers, not just the citations: one answer quoted the original wording of Section 74 of the Contract Act from a judgment instead of the current wording in the Act. Query decomposition is being built to address this.
+- Most partial answers come from list-type, comparison or cross-document questions where the top 10 chunks do not hold the whole answer.
 - Wording matters: "blocked" misses a statute that says "shall not be available"; a hand-written rewrite of another failed question retrieves the gold page at rank 1.
 
 # Design decisions
 - PyMuPDF over pypdf: about 2 broken words vs about 130 on the Contract Act.
-- Hybrid over dense-only: BM25 matches exact legal terms and section numbers, dense search matches meaning; RRF combines both rankings without score tuning.
-- No reranker: BGE-base and Jina-tiny were tested on the 20-question set, reranking both the top 30 candidates and the hybrid top 10. Neither improved hit@10 or MRR over hybrid, and they added 4–25 s per query on CPU.
-- One pipeline for the API and the evaluation: the evaluation reads the same final answer the API returns, so what is scored is what users get.
+- Hybrid over dense-only: BM25 matches exact legal terms and section numbers, dense search matches meaning; RRF combines both rankings without score tuning. MRR on the 26 in-scope questions: hybrid 0.742, dense 0.719, BM25 0.676.
+- No reranker: BGE-base and Jina-tiny were tested on the 26 in-scope questions. Reranking the hybrid top 10, BGE raised MRR from 0.742 to 0.797 but left hit@10 unchanged and added about 25 s per query on CPU; Jina lowered MRR to 0.732 and added about 4 s. Reranking the top 30 candidates did not beat hybrid with either model. The ranking gain was not worth the latency.
 
 # Known limitations
 - Page-level gold is lenient: it can give credit when the right page is retrieved but the needed chunk is not.
 - Fixed-size chunks split lists and rules across chunks; the list often sits in the next chunk.
-- When a judgment quotes an Act, the judgment's chunks can crowd out the Act itself.
+- When a judgment quotes an Act, the judgment's chunks can crowd out the Act itself, and the judgment may quote wording that has since been amended.
 - gpt-4o-mini does not reliably follow some rules (qualifiers such as "solely", choosing between similar provisions).
 - Ambiguous questions need rewriting; a prompt cannot guess the intended meaning.
 - Small eval set: scored manually by one person, so the numbers are indicative, not statistically strong.
@@ -74,7 +75,7 @@ Evaluated on 20 questions: 18 in scope and 2 out of scope (one out-of-domain, on
 | `extract_text.py` | Extracts and cleans text from the PDFs, page by page (PyMuPDF) |
 | `chunk_documents.py` | Splits pages into 512-token chunks |
 | `load_to_qdrant.py` | Embeds the chunks (dense + BM25) and loads them into Qdrant |
-| `eval_calc_mrr_topk.py` | Retrieval evaluation: hit@10 and MRR for dense, sparse and hybrid |
+| `eval_calc_mrr_topk.py` | Retrieval evaluation: hit@10 and MRR for dense, sparse, hybrid and two rerankers |
 | `basic_rag_pipeline.py` | Hybrid retrieval + answer generation with citations, cache check; also runs the generation evaluation |
 | `cache.py` | Redis answer cache (versioned keys) |
 | `main.py` | FastAPI app: `/query` (streaming answers) and `/health` |
@@ -103,7 +104,7 @@ Evaluated on 20 questions: 18 in scope and 2 out of scope (one out-of-domain, on
    ```
 6. Run the evaluation (uses `eval_mrr_topk.json`):
    ```
-   python eval_calc_mrr_topk.py   # hit@10 and MRR for dense, sparse, hybrid
+   python eval_calc_mrr_topk.py   # hit@10 and MRR for dense, sparse, hybrid, rerankers
    python basic_rag_pipeline.py   # answers for manual review (cache off)
    ```
 7. Start the API and open http://127.0.0.1:8000/docs to try it:
