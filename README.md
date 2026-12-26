@@ -1,120 +1,96 @@
 # Legal RAG Assistant
-Legal RAG Assistant is an end-to-end legal Retrieval-Augmented Generation (RAG) system centered on 5 Indian legal documents (CGST Act, Indian Contract Act, GeM terms, 2 Supreme Court judgments). It retrieves with dense + BM25 hybrid search (RRF) and answers questions using only the retrieved passages, with numbered citations to the sources.
+Ask legal questions and get cited answers from 5 Indian legal documents: the CGST Act, the Indian Contract Act, the GeM terms and 2 Supreme Court judgments.
 
-Stack: Python, Qdrant, OpenAI (gpt-4o-mini), Docker, Redis, BM25 (fastembed), FastAPI, LangGraph (in progress)
+It has two routes, both measured on the same 30 questions:
+- **Basic:** one hybrid search, one answer, streamed as it is written.
+- **Agentic (LangGraph):** rewrites the question, splits it if it needs two documents, and checks its own answer before showing it.
 
-# Features
-  - **Chunking:** page-by-page recursive splitting, 512 tokens
-  - **Dense retrieval:** text-embedding-3-small in Qdrant
-  - **Sparse retrieval:** BM25
-  - **Hybrid fusion:** Reciprocal Rank Fusion
-  - **Grounded answers with citations:** short source ids, every citation checked against the retrieved sources; the final answer maps ids to readable [Doc, Page, Chunk] citations
-  - **Refusal handling:** "Answer not found." for out-of-scope questions, with a code-level check
-  - **Streaming answers** (SSE): sources, timing, tokens, then a final answer event
-  - **Evaluation harness:** 30 questions with gold pages (all scored), hit@10 and MRR script, manual answer scoring
-  - **Redis answer cache:** versioned cache key (prompt version, model and retrieval settings), 1-day expiry, switched on or off with `CACHE_ENABLED`; evaluation runs always skip the cache
-  - **FastAPI:** `/query` streams answers from the same pipeline the evaluation uses
-  - **Agentic RAG (in progress):** LangGraph with query rewriting, decomposition, self-check and a circuit breaker
+**Stack:** Python, Qdrant, OpenAI (gpt-4o-mini), BM25, LangGraph, FastAPI, Redis, Docker
 
-# System Architecture
-The system has three layers:
+# Results
+30 questions: 26 in scope and 4 out of scope. One run per route, cache off, answers scored by hand.
 
-- **Offline ingestion:** PDF → PyMuPDF extraction & cleaning → 512-token chunks → dense + BM25 vectors → Qdrant
-- **Online query pipeline:** Question → Redis cache check → Dense + BM25 search (30 each) → RRF (top 10) → gpt-4o-mini → Answer with [S1] citations → readable final answer (cached)
-- **Offline evaluation:** 30 questions with gold pages → hit@10 / MRR script → generation run (same pipeline as the API, cache off) → manual scoring
+| | Basic | Agentic |
+|---|---|---|
+| Hit@10: at least one gold page in the top 10 | **0.96** (25/26) | 0.88 (23/26) |
+| MRR@10: how high the first gold page ranks | **0.74** | 0.62 |
+| Recall@10: share of all gold pages found | **0.75** | 0.68 |
+| Answers: success / partial / failure | 13 / 16 / 1 | 12 / 16 / 2 |
+| Total time, median (slowest) | **2.9 s** (5.4 s) | 9.2 s (26.0 s) |
+| First words, median | **1.5 s** | after the checks finish |
 
-**Planned:** agentic route (LangGraph), telemetry
+- **Basic is the better default today:** it retrieves better, answers about as well, and is about 3 times faster.
+- **The two extra misses in the agentic route:** one question lost its key words in the rewrite, and one was split into sub-queries that missed the page.
+- **Faithfulness:** 23 of 30 basic answers and 24 of 30 agentic answers stay true to the retrieved text. The others misstate something in it, for example by giving a lawyer's argument as the court's view.
+- **Out of scope:** neither route made up an answer to any of the 4 questions.
 
-## Results
+**What I learned**
+- **Rewriting hurt more than it helped.** Of 17 rewritten questions, recall fell on 4 and rose on 1.
+- **Splitting alone does not fix cross-document questions.** Each part searched the right document, but often still missed the right section.
+- **The self-check misses missing information.** It often reports full coverage when a needed chunk was never retrieved.
 
-Evaluated on 30 questions: 26 in scope (6 of them need two documents) and 4 out of scope.
+Full evaluation and design notes: [docs/DETAILS.md](docs/DETAILS.md)
 
-| Metric | Value |
-|---|---|
-| Hit@10 – any gold page in top 10 (in-scope) | 25/26 (96%) |
-| MRR (hybrid@10) | 0.742 |
-| Cross-document questions with both sources in top 10 | 1/6 (17%) |
-| Retrieval fully successful (strict) | 19/30 (63%) |
-| Retrieval at least partly on gold (in-scope) | 24/26 (92%) |
-| Generation fully correct (strict) | 16/30 (53%) |
-| Generation fully or partly correct | 28/30 (93%) |
-| Out-of-scope questions correctly refused | 4/4 |
-| Answers with unsupported claims (checked on the first 20 questions) | 1/20 |
+# How it works
+- **Ingestion:** PDF → text (PyMuPDF) → 512-token chunks → dense + BM25 vectors → Qdrant
+- **Basic:** question → hybrid search (30 dense + 30 BM25, RRF, top 10) → cited answer
+- **Agentic:** question → rewriter → decomposer → hybrid search → generate → self-check → circuit breaker → final answer, or generate again
 
-"Strict" means all required content is present. Hit@10 counts any gold page in the top 10, so it is more lenient.
+**What the agentic user sees**
+- **The answer:** the chunks cover the question and the self-check finds no problem. If they cover only part of it, a "Not covered" note is added.
+- **"Answer not found":** the search brought back chunks, but none of them answers the question.
+- **"Couldn't verify" + top 3 sources:** the answer still fails the self-check after 2 retries, a step fails, or 30 seconds run out.
 
-**Key findings**
-- Hit@10 hides a cross-document gap: it is 96% overall, but only 1 of 6 cross-document questions had both sources in the top 10. In the other 5, the judgment was retrieved and the Act was not.
-- This affects the answers, not just the citations: one answer quoted the original wording of Section 74 of the Contract Act from a judgment instead of the current wording in the Act. Query decomposition is being built to address this.
-- Most partial answers come from list-type, comparison or cross-document questions where the top 10 chunks do not hold the whole answer.
-- Wording matters: "blocked" misses a statute that says "shall not be available"; a hand-written rewrite of another failed question retrieves the gold page at rank 1.
+**Also included:** citations checked in code, a Redis answer cache, streaming, JSON logs with request ids, and safe error messages.
 
 # Design decisions
-- PyMuPDF over pypdf: about 2 broken words vs about 130 on the Contract Act.
-- Hybrid over dense-only: BM25 matches exact legal terms and section numbers, dense search matches meaning; RRF combines both rankings without score tuning. MRR on the 26 in-scope questions: hybrid 0.742, dense 0.719, BM25 0.676.
-- No reranker: BGE-base and Jina-tiny were tested on the 26 in-scope questions. Reranking the hybrid top 10, BGE raised MRR from 0.742 to 0.797 but left hit@10 unchanged and added about 25 s per query on CPU; Jina lowered MRR to 0.732 and added about 4 s. Reranking the top 30 candidates did not beat hybrid with either model. The ranking gain was not worth the latency.
+- **Hybrid search:** BM25 matches exact legal terms, dense search matches meaning. MRR: hybrid 0.74, dense 0.72, BM25 0.68.
+- **No reranker:** BGE raised MRR to 0.80 but added about 30 s per question on CPU. Jina added about 5 s and lowered it to 0.73.
+- **Circuit breaker in code, not an LLM:** plain if/else rules are easy to test and always behave the same way.
 
 # Known limitations
-- Page-level gold is lenient: it can give credit when the right page is retrieved but the needed chunk is not.
-- Fixed-size chunks split lists and rules across chunks; the list often sits in the next chunk.
-- When a judgment quotes an Act, the judgment's chunks can crowd out the Act itself, and the judgment may quote wording that has since been amended.
-- gpt-4o-mini does not reliably follow some rules (qualifiers such as "solely", choosing between similar provisions).
-- Ambiguous questions need rewriting; a prompt cannot guess the intended meaning.
-- Small eval set: scored manually by one person, so the numbers are indicative, not statistically strong.
+- Fixed-size chunks can split a list from its heading, so half of it is missed.
+- If the section number is only known after reading a judgment, a second search is needed. This is not built yet.
+- Page-level scoring is lenient: the wrong chunk on the right page still gets credit.
+- Small evaluation: 30 questions, one run per route, one reviewer. Agentic results vary between runs.
 
-# Future improvements
-- Agentic route: query rewriting, decomposition, self-check node and circuit breaker (in progress)
-- Neighbour-chunk expansion and structure-aware chunking with section metadata
-- Testing a stronger model on the hardest questions
-- LLM-as-judge scoring, so each change is measured quickly
-
-# Project structure
-
-| File | Purpose |
-|---|---|
-| `extract_text.py` | Extracts and cleans text from the PDFs, page by page (PyMuPDF) |
-| `chunk_documents.py` | Splits pages into 512-token chunks |
-| `load_to_qdrant.py` | Embeds the chunks (dense + BM25) and loads them into Qdrant |
-| `eval_calc_mrr_topk.py` | Retrieval evaluation: hit@10 and MRR for dense, sparse, hybrid and two rerankers |
-| `basic_rag_pipeline.py` | Hybrid retrieval + answer generation with citations, cache check; also runs the generation evaluation |
-| `cache.py` | Redis answer cache (versioned keys) |
-| `main.py` | FastAPI app: `/query` (streaming answers) and `/health` |
-| `eval_mrr_topk.json` | 30 evaluation questions with gold pages |
-| `docker-compose.yml` | Qdrant and Redis |
+**Next:** structure-aware chunking (one section per chunk), a decision on the rewriter, and searching again on a retry.
 
 # How to run
+**You need:** Python 3.10+, Docker, an OpenAI API key, and the PDFs listed below in `documents/raw_pdfs/`.
 
-**Requirements:** Python 3.10+, Docker, an OpenAI API key
-
-1. Install the dependencies:
+1. Install the packages, then copy `.env.example` to `.env` and add your `OPENAI_API_KEY`:
    ```
    pip install -r requirements.txt
    ```
-2. Copy `.env.example` to `.env`, add your `OPENAI_API_KEY`, and set `CACHE_ENABLED=True` to use the Redis cache.
-3. Start Qdrant and Redis:
+2. Start Qdrant and Redis, then load the documents:
    ```
    docker compose up -d
-   ```
-4. Save the source PDFs in `documents/raw_pdfs/` with the file names listed in **Documents** (extracted text is written to `documents/extracted/`).
-5. Run the ingestion scripts in order:
-   ```
    python extract_text.py pymupdf
    python chunk_documents.py
    python load_to_qdrant.py
    ```
-6. Run the evaluation (uses `eval_mrr_topk.json`):
+3. Start the API, then try it at http://127.0.0.1:8000/docs:
    ```
-   python eval_calc_mrr_topk.py   # hit@10 and MRR for dense, sparse, hybrid, rerankers
-   python basic_rag_pipeline.py   # answers for manual review (cache off)
+   python -m uvicorn main:app --port 8000
    ```
-7. Start the API and open http://127.0.0.1:8000/docs to try it:
+4. Or see the live steps from a second terminal:
    ```
-   uvicorn main:app --reload
+   python test_api.py
+   python test_api.py agentic "your question"
    ```
+5. Run the evaluations:
+   ```
+   python eval_calc_mrr_topk.py     # basic: retrieval metrics
+   python basic_rag_pipeline.py     # basic: answers for review
+   python eval_agentic_30q.py       # agentic: metrics and answers
+   ```
+
+`eval_mrr_topk.json` has the 30 questions with their gold pages. Both routes are scored by one shared function in `eval_metrics.py`.
 
 # Documents
 
-The PDFs are not included in the repo. Download them from the official sources below and save them under these names; the file name becomes the document id used in `eval_mrr_topk.json`:
+The PDFs are not in the repo. Save them under these exact names:
 
 | Document | Save as | Source |
 |---|---|---|

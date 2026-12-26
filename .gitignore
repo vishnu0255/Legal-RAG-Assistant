@@ -5,3 +5,4 @@ __pycache__/
 *.jsonl
 *.pdf
 data/
+*_30Q*.json

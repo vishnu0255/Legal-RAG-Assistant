@@ -10,6 +10,8 @@ from fastembed.rerank.cross_encoder import TextCrossEncoder
 from openai import OpenAI
 from qdrant_client import QdrantClient, models
 
+from eval_metrics import score_sources
+
 load_dotenv()
 
 COLLECTION = "legal_baseline"
@@ -19,7 +21,7 @@ TOP_K = 30
 HYBRID_K = 10
 K_VAL = 60  # Standard RRF constant
 FILE_PATH = Path("eval_mrr_topk.json")
-CSV_FILE = "rag_eval_metrics_30_10_1.csv"
+CSV_FILE = "basic_rag_eval_metrics.csv"
 
 if not os.getenv("OPENAI_API_KEY"):
     raise SystemExit("OPENAI_API_KEY not found - add it to your .env file or set it in the environment")
@@ -45,34 +47,17 @@ def calc_topk(
 ):
     print(f"\n{title}")
 
-    if not doc_id:  # Skip out-of-scope questions (Q10, Q20)
+    score = score_sources(
+        doc_id, page_numbers, [p if isinstance(p, dict) else p.payload for p in points]
+    )
+    if score is None:  # Skip out-of-scope questions (Q10, Q20, Q29, Q30)
         return None
 
-    # Normalize single-doc and multi-doc entries into {doc_id: set(pages)}
-    if isinstance(doc_id, list):
-        targets = {
-            d.lower(): set(pages)
-            for d, pages in zip(doc_id, page_numbers)
-        }
-    else:
-        targets = {
-            doc_id.lower(): set(page_numbers)
-        }
-
-    for rank, point in enumerate(points, start=1):
-        p = point if isinstance(point, dict) else point.payload
-
-        retrieved_doc = str(p.get("doc_id", "")).lower()
-        retrieved_page = p.get("page")
-
-        if retrieved_doc in targets and retrieved_page in targets[retrieved_doc]:
-            top_k = 1
-            mrr = 1.0 / rank
-            print(f"Hit at rank {rank} | Top@K: {top_k} | MRR: {mrr:.4f}")
-            return top_k, mrr, rank
-
-    print("Miss | Top@K: 0 | MRR: 0.0000")
-    return 0, 0.0, None
+    print(
+        f"{'Hit at rank ' + str(score['first_rank']) if score['hit'] else 'Miss'} | Top@K: {score['hit']}"
+        f" | MRR: {score['mrr']:.4f} | Recall: {score['recall']:.4f} ({score['found']}/{score['total']})"
+    )
+    return score["hit"], score["mrr"], score["recall"], score["first_rank"]
 
 def RRF_fetch(dense_hits: list, sparse_hits: list) -> list[dict]:
     ranks = {}
@@ -126,6 +111,7 @@ def log_stage_to_csv(
     stage: str,
     mrr: float,
     topk: float,
+    recall: float,
     hit_rank=None,
     latency_ms: float = 0.0,
 ):
@@ -139,6 +125,7 @@ def log_stage_to_csv(
                 "hit_rank",
                 "mrr",
                 "topk",
+                "recall",
                 "latency_ms",
             ])
 
@@ -148,6 +135,7 @@ def log_stage_to_csv(
             hit_rank if hit_rank is not None else "MISS",
             round(mrr, 4),
             round(topk, 4),
+            round(recall, 4),
             round(latency_ms, 1),
         ])
 
@@ -165,12 +153,13 @@ def record_stage(
 ):
     res = calc_topk(question, doc_id, chapter, paragraphs, page_numbers, stage, hits)
     if res is not None:
-        top_k, mrr, rank = res
+        top_k, mrr, recall, rank = res
         k_label = TOP_K if stage in ("DENSE", "SPARSE") else (HYBRID_K or TOP_K)
         scores[stage]["topk"].append(top_k)
         scores[stage]["mrr"].append(mrr)
+        scores[stage]["recall"].append(recall)
         scores[stage]["latency"].append(latency_ms)
-        log_stage_to_csv(question, f"{stage}@{k_label}", mrr, top_k, rank, latency_ms)
+        log_stage_to_csv(question, f"{stage}@{k_label}", mrr, top_k, recall, rank, latency_ms)
 
 def main():
     if os.path.exists(CSV_FILE):
@@ -181,11 +170,11 @@ def main():
     total = len(data)
 
     scores = {
-        "DENSE": {"topk": [], "mrr": [], "latency": []},
-        "SPARSE": {"topk": [], "mrr": [], "latency": []},
-        "HYBRID": {"topk": [], "mrr": [], "latency": []},
-        "RERANK_BGE": {"topk": [], "mrr": [], "latency": []},
-        "RERANK_JINA": {"topk": [], "mrr": [], "latency": []},
+        "DENSE": {"topk": [], "mrr": [], "recall": [], "latency": []},
+        "SPARSE": {"topk": [], "mrr": [], "recall": [], "latency": []},
+        "HYBRID": {"topk": [], "mrr": [], "recall": [], "latency": []},
+        "RERANK_BGE": {"topk": [], "mrr": [], "recall": [], "latency": []},
+        "RERANK_JINA": {"topk": [], "mrr": [], "recall": [], "latency": []},
     }
     for i, q in enumerate(data, start=1):
         start_time = time.time()
@@ -199,7 +188,7 @@ def main():
 
         if not doc_id:
             print("Out-of-scope question -> Skipping retrieval average calculation.")
-            log_stage_to_csv(question, "OUT_OF_SCOPE", 0.0, 0, hit_rank="N/A", latency_ms=0.0)
+            log_stage_to_csv(question, "OUT_OF_SCOPE", 0.0, 0, 0.0, hit_rank="N/A", latency_ms=0.0)
             continue
 
         try:
@@ -267,9 +256,10 @@ def main():
             k_label = TOP_K if stage in ("DENSE", "SPARSE") else (HYBRID_K or TOP_K)
             avg_topk = sum(vals["topk"]) / len(vals["topk"])
             avg_mrr = sum(vals["mrr"]) / len(vals["mrr"])
+            avg_recall = sum(vals["recall"]) / len(vals["recall"])
             avg_ms = sum(vals["latency"]) / len(vals["latency"])
-            print(f"{stage:11s} | Top@{k_label:<2d}: {avg_topk:.4f} | MRR@{k_label:<2d}: {avg_mrr:.4f} | Avg Latency: {avg_ms:.1f} ms")
-            log_stage_to_csv("OVERALL_AVERAGE", f"{stage}@{k_label}", avg_mrr, avg_topk, hit_rank="AVG", latency_ms=avg_ms)
+            print(f"{stage:11s} | Top@{k_label:<2d}: {avg_topk:.4f} | MRR@{k_label:<2d}: {avg_mrr:.4f} | Recall@{k_label:<2d}: {avg_recall:.4f} | Avg Latency: {avg_ms:.1f} ms")
+            log_stage_to_csv("OVERALL_AVERAGE", f"{stage}@{k_label}", avg_mrr, avg_topk, avg_recall, hit_rank="AVG", latency_ms=avg_ms)
 
 
 if __name__ == "__main__":

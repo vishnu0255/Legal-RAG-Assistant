@@ -1,17 +1,23 @@
 import csv
 import json
+import logging
 import os
 import re
 import time
+import uuid
+from datetime import datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
 from fastembed import SparseTextEmbedding
 from openai import OpenAI
 from qdrant_client import QdrantClient, models
-from cache import (get_cache,set_cache,create_response_cache_key)
+from cache import create_response_cache_key, get_cache, set_cache
+from app_logging import LLMHTTPError, get_custom_message, setup_logging
 
 load_dotenv()
+
+logger = logging.getLogger("legal_rag.basic")
 
 COLLECTION = "legal_baseline"
 MODEL_NAME = "text-embedding-3-small"
@@ -23,8 +29,10 @@ K_VAL = 60
 LLM_TIMEOUT_SEC = 60.0
 EVAL_FILE = Path("eval_mrr_topk.json")
 GEN_CSV_FILE = "rag_generation_manual_review_30Q.csv"
+GEN_JSON_FILE = "rag_generation_manual_review_30Q.json"  # the same run with the full chunk text
 PROMPT_VERSION = 3.1
-CACHE_VERSION = str(PROMPT_VERSION) + "|" + LLM_MODEL + "|" + str(TOP_K) + "|" + str(HYBRID_K)
+CACHE_TTL_SEC = 86400
+CACHE_VERSION = f"v{PROMPT_VERSION}|{LLM_MODEL}|{TOP_K}|{HYBRID_K}"
 
 if not os.getenv("OPENAI_API_KEY"):
     raise SystemExit("OPENAI_API_KEY not found - add it to your .env file or set it in the environment")
@@ -115,7 +123,7 @@ def generate_answer_stream(user_question: str, points: list[dict]):
     ) as response:
         if response.status_code != 200:
             error_body = response.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"Chat Error | Status: {response.status_code} | Body: '{error_body}'")
+            raise LLMHTTPError(response.status_code, error_body)
 
         for line in response.iter_lines():
             if not line or not line.startswith("data: "):
@@ -184,29 +192,37 @@ def to_display(answer: str, sources_by_id: dict) -> str:
     return CITE_RE.sub(repl, answer)
 
 
-def rag_pipeline_stream(question: str,use_cache:bool):
+def rag_pipeline_stream(question: str,use_cache:bool,request_id: str | None = None):
     sources_by_id = {}
-    tokens=[]
-    cached = None
+    tokens = []
+
+    request_id = request_id or uuid.uuid4().hex
+    pipeline_start = time.perf_counter()
+    cache_on = CACHE_ENABLED == "True" and use_cache
+
+    # Filled in as the request runs, written as one log line in "finally"
+    log = {
+        "request_id": request_id,
+        "route": "basic",
+        "status": "incomplete",   # stays this way if the user disconnects midway
+        "cache": "off",
+        "question_chars": len(question),
+    }
 
     try:
-        pipeline_start = time.perf_counter()
-        print(f"\nQuestion: {question}")
-
-        if CACHE_ENABLED == "True" and use_cache:
-            cache_key = (create_response_cache_key(CACHE_VERSION,question))
+        if cache_on:
+            cache_key = create_response_cache_key("basic", CACHE_VERSION, question)
             cached = get_cache(cache_key)
+            log["cache"] = "miss" if cached is None else "hit"
 
-        if CACHE_ENABLED == "True" and use_cache and cached is not None:
-            # Send retrieved source metadata to frontend before tokens start
-            yield f"data: {json.dumps({'type': 'sources', 'sources': cached['top_docs']})}\n\n"
-            yield f"data: {json.dumps({'type': 'final_answer', 'content': cached['answer']})}\n\n"
+            if cached is not None:
+                log["sources"] = len(cached["sources"])
 
-            pipeline_end = time.perf_counter()
-            print(f"Time for total redis cache is {(pipeline_end - pipeline_start):0.4f} seconds")
-
-            yield "data: [DONE]\n\n"
-            return
+                yield f"data: {json.dumps({'type': 'sources', 'sources': cached['sources']})}\n\n"
+                yield f"data: {json.dumps({'type': 'final_answer', 'content': cached['answer']})}\n\n"
+                log["status"] = "ok"
+                yield "data: [DONE]\n\n"
+                return
 
         # 1. Dense search
         dense_query = openai_client.embeddings.create(
@@ -242,6 +258,8 @@ def rag_pipeline_stream(question: str,use_cache:bool):
             sources_by_id[pt["id"]] = pt
 
         retrieval_sec = time.perf_counter() - pipeline_start
+        log["sources"] = len(top_docs)
+        log["retrieval_sec"] = round(retrieval_sec, 3)
 
         # Send retrieved source metadata (with ids) and retrieval time before tokens start
         yield f"data: {json.dumps({'type': 'sources', 'sources': top_docs})}\n\n"
@@ -253,8 +271,7 @@ def rag_pipeline_stream(question: str,use_cache:bool):
 
         for token in generate_answer_stream(question, top_docs):
             if not first_token_logged:
-                ttft = time.perf_counter() - gen_start
-                print(f"LLM time to first token is {ttft:0.4f} seconds")
+                log["llm_ttft_sec"] = round(time.perf_counter() - gen_start, 3)
                 first_token_logged = True
 
             yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
@@ -267,22 +284,35 @@ def rag_pipeline_stream(question: str,use_cache:bool):
 
         display_answer = to_display(raw_answer, sources_by_id)
 
-        gen_end = time.perf_counter()
-        if CACHE_ENABLED == "True" and use_cache:
-            set_cache(cache_key,{'top_docs':top_docs,'answer': display_answer},ttl=86400)
-        print(f"Time taken for full generation is {gen_end - gen_start:0.4f} seconds")
-        print(f"Total pipeline time is {gen_end - pipeline_start:0.4f} seconds")
+        log["generation_sec"] = round(time.perf_counter() - gen_start, 3)
+
+        if cache_on:
+            set_cache(cache_key, {"sources": top_docs, "answer": display_answer}, ttl=CACHE_TTL_SEC)
 
         yield f"data: {json.dumps({'type': 'final_answer', 'content': display_answer})}\n\n"
+        log["status"] = "ok"
         yield "data: [DONE]\n\n"
 
     except Exception as e:
-        yield f"data: {json.dumps({'type': 'error', 'detail': str(e)})}\n\n"
+        log["status"] = "error"
+        logger.exception("request_failed", extra={"fields": {"request_id": request_id, "route": "basic"}})
+        yield f"data: {json.dumps({'type': 'error', 'detail': get_custom_message(e), 'request_id': request_id})}\n\n"
+
+    finally:
+        log["total_sec"] = round(time.perf_counter() - pipeline_start, 3)
+        logger.info("request_finished", extra={"fields": log})
+
+
+def keep_old_file(path: Path) -> None:
+    """Rename an earlier result instead of deleting it."""
+    if path.exists():
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        path.rename(path.with_name(f"{path.stem}_{stamp}{path.suffix}"))
 
 
 def run_generation_eval():
-    if os.path.exists(GEN_CSV_FILE):
-        os.remove(GEN_CSV_FILE)
+    keep_old_file(Path(GEN_CSV_FILE))
+    keep_old_file(Path(GEN_JSON_FILE))
 
     with EVAL_FILE.open(encoding="utf-8") as f:
         questions_data = json.load(f)
@@ -292,8 +322,10 @@ def run_generation_eval():
     total_cites = 0
     total_invalid = 0
     total_uncited = 0
+    full = []
 
-    with open(GEN_CSV_FILE, mode="w", newline="", encoding="utf-8") as f:
+    # utf-8-sig so Excel shows quotes and dashes correctly
+    with open(GEN_CSV_FILE, mode="w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
         writer.writerow([
             "question_number",
@@ -351,7 +383,7 @@ def run_generation_eval():
                         ttft = round(time.perf_counter() - t_start, 3)
                     tokens.append(data["content"])
                 elif data["type"] == "error":
-                    tokens.append(f"ERROR: {data['detail']}")
+                    tokens.append(f"ERROR: {data['detail']} (request_id {data['request_id']})")
                 elif data["type"] == "final_answer":
                     display_answer = data["content"]
 
@@ -387,12 +419,25 @@ def run_generation_eval():
                 llm_ttft,
                 total_time,
             ])
+            f.flush()  # keep finished questions if the run is stopped
+
+            full.append({
+                "question_number": q_num,
+                "question": question,
+                "sources": list(sources_by_id.values()),
+                "answer_raw": raw_answer,
+                "answer": display_answer,
+                "total_time_sec": total_time,
+            })
+
+    Path(GEN_JSON_FILE).write_text(json.dumps(full, ensure_ascii=False, indent=2), encoding="utf-8")
 
     valid = total_cites - total_invalid
     pct = (100.0 * valid / total_cites) if total_cites else 0.0
-    print(f"\nDone! Saved all {len(questions_data)} answers to {GEN_CSV_FILE} for manual review.")
+    print(f"\nDone! Saved all {len(questions_data)} answers to {GEN_CSV_FILE} and {GEN_JSON_FILE} for manual review.")
     print(f"Citations: {total_cites} total, {total_invalid} invalid ({pct:.1f}% valid). Uncited lines: {total_uncited}")
 
 
 if __name__ == "__main__":
+    setup_logging()
     run_generation_eval()

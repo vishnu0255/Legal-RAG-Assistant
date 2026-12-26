@@ -1,7 +1,14 @@
+import uuid
+
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from app_logging import setup_logging
 from basic_rag_pipeline import rag_pipeline_stream
+from agentic_rag_pipeline import agentic_pipeline_stream
+from typing import Literal
+
+setup_logging()
 
 app = FastAPI(
     title="Legal RAG API",
@@ -10,7 +17,12 @@ app = FastAPI(
 )
 
 class QueryRequest(BaseModel):
-    question: str
+    question: str = Field(
+        min_length=1,
+        max_length=500,
+        description="Legal question (1 to 500 characters)",
+    )
+    route: Literal["basic", "agentic"] = "basic"
 
 @app.get("/health", tags=["Health"])
 def health():
@@ -21,16 +33,26 @@ def health():
 def query(request: QueryRequest):
     """
     Ask Legal queries.
-    The pipeline will stream the answer in real time.
+    Basic streams the answer as it is written.
+    Agentic streams progress, then the final answer once it is checked.
     """
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
+    request_id = uuid.uuid4().hex
+
+    stream = (
+        rag_pipeline_stream(request.question, True, request_id)
+        if request.route == "basic"
+        else agentic_pipeline_stream(request.question, True, request_id)
+    )
+
     return StreamingResponse(
-        rag_pipeline_stream(request.question,True),
+        stream,
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
-        }
+            "X-Request-ID": request_id,
+        },
     )

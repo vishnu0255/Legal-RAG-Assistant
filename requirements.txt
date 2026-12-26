@@ -9,7 +9,7 @@ fastembed
 fastapi
 langchain
 uvicorn
-pydentic
+pydantic
 redis
 FlagEmbedding
 langgraph

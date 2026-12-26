@@ -118,7 +118,7 @@
       "Paragraph 52",
       "Paragraph 53"
     ],
-    "page_numbers": [17, 18, 19, 20, 21, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74]
+    "page_numbers": [17, 18, 19, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74]
   },
   {
     "question_number": 12,
@@ -400,7 +400,7 @@
     "paragraphs": [
       "Section 56"
     ],
-    "page_numbers": [61,62]
+    "page_numbers": [61]
   },
   {
     "question_number": 28,
