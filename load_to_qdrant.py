@@ -11,8 +11,6 @@ from dotenv import load_dotenv
 from fastembed import SparseTextEmbedding
 from openai import OpenAI
 from qdrant_client import QdrantClient, models
-from langchain_openai import ChatOpenAI
-from langchain_core.prompts import PromptTemplate
 
 load_dotenv()  # reads OPENAI_API_KEY from a .env file in the project folder
 
