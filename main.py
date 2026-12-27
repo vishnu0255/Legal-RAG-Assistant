@@ -7,8 +7,11 @@ from app_logging import setup_logging
 from basic_rag_pipeline import rag_pipeline_stream
 from agentic_rag_pipeline import agentic_pipeline_stream
 from typing import Literal
+import logging
+from guardrails import is_prompt_injection,with_disclaimer
 
 setup_logging()
+logger = logging.getLogger("legal_rag.api")
 
 app = FastAPI(
     title="Legal RAG API",
@@ -36,10 +39,14 @@ def query(request: QueryRequest):
     Basic streams the answer as it is written.
     Agentic streams progress, then the final answer once it is checked.
     """
+    request_id = uuid.uuid4().hex
+
+    if is_prompt_injection(request.question):
+        logger.warning("prompt_injection_blocked", extra={"fields": {"request_id": request_id, "route": request.route}})
+        raise HTTPException(status_code=400, detail="This question can't be processed. Please ask a legal question.")
+
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
-
-    request_id = uuid.uuid4().hex
 
     stream = (
         rag_pipeline_stream(request.question, True, request_id)
@@ -48,7 +55,7 @@ def query(request: QueryRequest):
     )
 
     return StreamingResponse(
-        stream,
+        with_disclaimer(stream),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

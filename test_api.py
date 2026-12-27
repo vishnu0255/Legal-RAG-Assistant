@@ -54,9 +54,15 @@ with requests.post(URL, json=body, stream=True, timeout=90) as response:
         elif event["type"] == "final_answer":
             if "decision" in event:  # agentic only
                 print(f"[{elapsed:5.1f}s] Decision: {event['decision']}")
-            print(f"\nAnswer:\n{event['content']}")
+            print(f"\n\nFinal answer with sources:\n{event['content']}")
 
         elif event["type"] == "error":
             print(f"\nError: {event['detail']} (request id {event['request_id']})")
+
+        elif event["type"] == "disclaimer":
+            print(f"\nDisclaimer: {event['content']}")
+
+        elif event["type"] == "token":
+            print(event["content"], end="", flush=True)
 
 print(f"\nTotal: {time.perf_counter() - start:.1f}s")

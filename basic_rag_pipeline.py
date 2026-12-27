@@ -156,6 +156,7 @@ def check_citations(answer: str, n_sources: int):
     """
     total = 0
     invalid = 0
+
     for m in CITE_RE.finditer(answer):
         for num in re.findall(r"S(\d+)", m.group(1)):
             total += 1
@@ -282,11 +283,14 @@ def rag_pipeline_stream(question: str,use_cache:bool,request_id: str | None = No
         if raw_answer.startswith("Not covered:") and not CITE_RE.search(raw_answer):
             raw_answer = "Answer not found."
 
+        _,n_invalid,_ = check_citations(raw_answer, len(sources_by_id))
+
         display_answer = to_display(raw_answer, sources_by_id)
 
         log["generation_sec"] = round(time.perf_counter() - gen_start, 3)
+        log["citations_invalid"] = n_invalid
 
-        if cache_on:
+        if n_invalid == 0 and cache_on:
             set_cache(cache_key, {"sources": top_docs, "answer": display_answer}, ttl=CACHE_TTL_SEC)
 
         yield f"data: {json.dumps({'type': 'final_answer', 'content': display_answer})}\n\n"

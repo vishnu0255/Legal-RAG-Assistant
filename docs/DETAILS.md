@@ -18,6 +18,7 @@ Stack: Python, Qdrant, OpenAI (gpt-4o-mini, text-embedding-3-small), BM25 (faste
   - **Grounded answers with citations:** short source ids, checked in code against the retrieved sources, then shown as [Doc, Page, Chunk]
   - **Refusal handling:** "Answer not found." when the sources do not have the answer
   - **Agentic route (LangGraph):** query rewriting, decomposition for cross-document questions, self-check, and a circuit breaker with at most 2 retries and a 30-second limit
+  - **Guardrails:** blank questions and prompt injection phrases are rejected with a 400 before any search or LLM call; citations are checked against the retrieved sources, and a basic answer with an invalid citation is logged and not cached; every answer stream starts with a disclaimer
   - **Streaming (SSE):** basic streams the answer; agentic streams its progress, then the final answer once it is checked
   - **Redis answer cache:** versioned keys (route, prompt or agentic version, model, retrieval settings), 1-day expiry; evaluation runs never use it
   - **FastAPI:** one `/query` endpoint with a `route` parameter, and a 500-character question limit
@@ -105,6 +106,8 @@ Hit@10 is the most lenient of the three: it counts a question as found even if o
 - **Lawyers' arguments in judgments:** the model can present counsel's submissions as the court's view.
 - **Two-step questions:** if the section number is only known after reading the judgment, a second search is needed. This is not built yet.
 - **Self-check:** it can miss missing chunks, can pass a citation that does not support the claim, and its verdict can change between runs.
+- **Reversed meaning:** an answer can cite the right section but state the opposite. For example, both routes said a surety is liable where Section 139 of the Contract Act says the surety is discharged, and the self-check passed it.
+- **Prompt injection check:** it matches known phrases, so a reworded attack can get through.
 - **Rewriter:** it often rewrites questions that already use the right words.
 - **Page-level scoring is lenient:** the wrong chunk on a gold page still gets credit.
 - **Same-document questions that need two sections are not split,** by design.
@@ -116,6 +119,7 @@ Hit@10 is the most lenient of the three: it counts a question as found even if o
 - Search again on a retry, and add neighbouring chunks
 - Check in code that a section named in a sentence appears in the cited chunk
 - A router, or basic escalating to agentic when it cannot answer
+- Mask personal data (such as PAN, phone numbers and emails) in questions before the LLM call
 - Tracing, and a simple UI
 
 # Project structure
@@ -128,6 +132,7 @@ Hit@10 is the most lenient of the three: it counts a question as found even if o
 | `basic_rag_pipeline.py` | Basic route; also runs the basic answer evaluation |
 | `agentic_rag_pipeline.py` | Agentic route (LangGraph) |
 | `main.py` | FastAPI app: `/query` and `/health` |
+| `guardrails.py` | Prompt injection check and disclaimer |
 | `cache.py` | Redis answer cache |
 | `app_logging.py` | JSON logging and safe error messages |
 | `test_api.py` | Calls the running API from a terminal and shows the live steps |
