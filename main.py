@@ -1,14 +1,15 @@
 import uuid
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse,JSONResponse
 from pydantic import BaseModel, Field
 from app_logging import setup_logging
-from basic_rag_pipeline import rag_pipeline_stream
+from basic_rag_pipeline import rag_pipeline_stream,qdrant
 from agentic_rag_pipeline import agentic_pipeline_stream
 from typing import Literal
 import logging
 from guardrails import is_prompt_injection,with_disclaimer
+from cache import redis_client
 
 setup_logging()
 logger = logging.getLogger("legal_rag.api")
@@ -29,8 +30,36 @@ class QueryRequest(BaseModel):
 
 @app.get("/health", tags=["Health"])
 def health():
-    """Check if the API is running."""
-    return {"status": "ok"}
+    """Check the API, Qdrant and Redis."""
+    qdrant_status = "ok"
+    try:
+        qdrant.get_collections()
+    except Exception as e:
+        qdrant_status = "down"
+        logger.warning("health_check_failed", extra={"fields": {"service": "qdrant", "error": str(e)}})
+
+    redis_status = "ok"
+    
+    try:
+        redis_client.ping()
+    except Exception as e:
+        redis_status = "down"
+        logger.warning("health_check_failed", extra={"fields": {"service": "redis", "error": str(e)}})
+
+    if qdrant_status == "down":
+        code = 503
+        status="down"
+    elif redis_status == "down":
+        code = 200
+        status = "degraded"
+    else:
+        status = "ok"
+        code = 200
+
+    return JSONResponse(
+    status_code=code,
+    content={"status": status, "qdrant": qdrant_status, "redis": redis_status},
+    )
 
 @app.post("/query", tags=["Query"], summary="Ask your legal queries")
 def query(request: QueryRequest):
