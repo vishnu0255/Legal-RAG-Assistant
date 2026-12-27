@@ -23,5 +23,5 @@ def is_prompt_injection(question:str):
     return False
 
 def with_disclaimer(stream):
-    yield f"data: {json.dumps({'type': 'disclaimer', 'content': 'Information only, not legal advice'})}\n\n"
+    yield f"data: {json.dumps({'type': 'disclaimer', 'content': DISCLAIMER})}\n\n"
     yield from stream
