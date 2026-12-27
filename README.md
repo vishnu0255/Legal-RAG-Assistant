@@ -1,6 +1,13 @@
 # Legal RAG Assistant
 Ask legal questions and get cited answers from 5 Indian legal documents: the CGST Act, the Indian Contract Act, the GeM terms and 2 Supreme Court judgments.
 
+## Demo (3 minutes)
+
+https://github.com/user-attachments/assets/a0f8371e-648a-487f-ba5b-866d14d8056e
+
+[Watch on YouTube](https://youtu.be/EPglmfCKi_A)
+
+## Overview
 It has two routes, both measured on the same 30 questions:
 - **Basic:** one hybrid search, one answer, streamed as it is written.
 - **Agentic (LangGraph):** rewrites the question, splits it if it needs two documents, and checks its own answer before showing it.
@@ -41,7 +48,11 @@ Full evaluation and design notes: [docs/DETAILS.md](docs/DETAILS.md)
 - **"Answer not found":** the search brought back chunks, but none of them answers the question.
 - **"Couldn't verify" + top 3 sources:** the answer still fails the self-check after 2 retries, a step fails, or 30 seconds run out.
 
-**Also included:** citations checked in code, a Redis answer cache, streaming, JSON logs with request ids, and safe error messages.
+**Guardrails**
+- **Input:** blank questions and obvious prompt injection attempts are rejected before any search or LLM call.
+- **Output:** citations are checked against the retrieved sources, and every answer comes with an "Information only, not legal advice" notice.
+
+**Also included:** a Redis answer cache, streaming, JSON logs with request ids, and safe error messages.
 
 # Design decisions
 - **Hybrid search:** BM25 matches exact legal terms, dense search matches meaning. MRR: hybrid 0.74, dense 0.72, BM25 0.68.
@@ -53,6 +64,7 @@ Full evaluation and design notes: [docs/DETAILS.md](docs/DETAILS.md)
 - If the section number is only known after reading a judgment, a second search is needed. This is not built yet.
 - Page-level scoring is lenient: the wrong chunk on the right page still gets credit.
 - Small evaluation: 30 questions, one run per route, one reviewer. Agentic results vary between runs.
+- The prompt injection check matches known phrases, so a reworded attack can get through.
 
 **Next:** structure-aware chunking (one section per chunk), a decision on the rewriter, and searching again on a retry.
 
