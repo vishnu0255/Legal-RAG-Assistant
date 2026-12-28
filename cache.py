@@ -39,13 +39,13 @@ def get_cache(key):
         value = redis_client.get(key)
 
         if value is None:
-            return None
+            return ("miss",None)
 
-        return json.loads(value)
+        return ("hit",json.loads(value))
 
     except redis.RedisError as e:
         logger.warning("cache_read_failed", extra={"fields": {"error": str(e)}})
-        return None
+        return ("error",None)
 
 
 def set_cache(key,value,ttl=300):

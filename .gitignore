@@ -7,3 +7,4 @@ __pycache__/
 data/
 *_30Q*.json
 *.mp4
+logs/

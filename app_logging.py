@@ -3,10 +3,12 @@ import json
 import logging
 import sys
 from datetime import datetime, timezone
-
+import os
 from openai import RateLimitError
 from qdrant_client.http.exceptions import ResponseHandlingException
 
+LOG_DIR = "logs/"
+LOG_FILE = "app.log"
 
 class LLMHTTPError(RuntimeError):
     """The chat API returned a non-200 status. Keeps the status so we can pick the right message."""
@@ -31,19 +33,24 @@ class JsonFormatter(logging.Formatter):
             entry["traceback"] = self.formatException(record.exc_info)
         return json.dumps(entry, ensure_ascii=False, default=str)
 
-
 def setup_logging() -> None:
     """Call once when the app starts."""
     logger = logging.getLogger("legal_rag")
     if logger.handlers:
         return
-    handler = logging.StreamHandler(sys.stderr)
-    handler.setFormatter(JsonFormatter())
-    logger.addHandler(handler)
+    
+    if not os.path.exists(LOG_DIR):
+        os.makedirs(LOG_DIR)
+
+    file_handler = logging.FileHandler(os.path.join(LOG_DIR,LOG_FILE),mode="a",encoding="utf-8")
+    file_handler.setFormatter(JsonFormatter())
+    logger.addHandler(file_handler )
+    console_handler  = logging.StreamHandler(sys.stderr)
+    console_handler .setFormatter(JsonFormatter())
+    logger.addHandler(console_handler )
     logger.setLevel(logging.INFO)
     logger.propagate = False
-
-
+    
 def get_custom_message(error: Exception) -> str:
     """What the user sees. The real error goes only to the log."""
     if isinstance(error, ResponseHandlingException):
@@ -53,3 +60,4 @@ def get_custom_message(error: Exception) -> str:
         return "AI is busy right now. Please wait a moment."
 
     return "Something went wrong. Please try again."
+

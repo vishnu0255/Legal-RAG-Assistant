@@ -633,8 +633,8 @@ def agentic_pipeline_stream(question: str, use_cache: bool, request_id: str = ""
     try:
         if cache_on:
             cache_key = create_response_cache_key("agentic", CACHE_VERSION, question)
-            cached = get_cache(cache_key)
-            log["cache"] = "miss" if cached is None else "hit"
+            cache_status,cached = get_cache(cache_key)
+            log["cache"] = cache_status
 
             if cached is not None:
                 log["decision"] = cached["decision"]
