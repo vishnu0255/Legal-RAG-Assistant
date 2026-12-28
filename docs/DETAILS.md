@@ -5,7 +5,7 @@ It has two routes, and both are measured on the same 30 questions:
 - **Basic:** one search, one answer, streamed as it is written.
 - **Agentic (LangGraph):** rewrites and splits the question, checks its own answer, and says "Couldn't verify" instead of showing a rejected answer.
 
-Stack: Python, Qdrant, OpenAI (gpt-4o-mini, text-embedding-3-small), BM25 (fastembed), LangGraph, FastAPI, Redis, Docker
+Stack: Python, Qdrant, OpenAI (gpt-4o-mini, text-embedding-3-small), BM25 (fastembed), LangGraph, FastAPI, Redis, Phoenix, Docker
 
 # Results in short
 - **The basic route is the better default today.** It retrieves better (recall@10 0.75 vs 0.68), its answers are about as good, and it is about 3 times faster (median 2.9 s vs 9.2 s).
@@ -23,6 +23,7 @@ Stack: Python, Qdrant, OpenAI (gpt-4o-mini, text-embedding-3-small), BM25 (faste
   - **Redis answer cache:** versioned keys (route, prompt or agentic version, model, retrieval settings), 1-day expiry; evaluation runs never use it. If Redis is down, questions are still answered
   - **FastAPI:** one `/query` endpoint with a `route` parameter, and a 500-character question limit
   - **JSON logging:** one summary line per request with a request id and the cache result (hit, miss, error or off), written to the terminal and to `logs/app.log`; users see a safe message, never the raw error
+  - **Tracing (Phoenix):** each API request is one trace. It shows the time of each step: retrieval and the LLM call in basic, every graph step in agentic. LLM calls include the full prompt and reply, and traces are sent in the background
   - **Evaluation harness:** 30 questions with gold pages; a separate script for each route, with hit@10, MRR@10 and recall@10 calculated by one shared function (`eval_metrics.py`); answers reviewed by hand
 
 # System Architecture
@@ -120,7 +121,7 @@ Hit@10 is the most lenient of the three: it counts a question as found even if o
 - Check in code that a section named in a sentence appears in the cited chunk
 - A router, or basic escalating to agentic when it cannot answer
 - Mask personal data (such as PAN, phone numbers and emails) in questions before the LLM call
-- Tracing, and a simple UI
+- A simple UI
 
 # Project structure
 
@@ -140,7 +141,7 @@ Hit@10 is the most lenient of the three: it counts a question as found even if o
 | `eval_metrics.py` | Retrieval scoring shared by both routes |
 | `eval_calc_mrr_topk.py` | Retrieval evaluation: dense, BM25, hybrid and two rerankers |
 | `eval_agentic_30q.py` | Agentic evaluation: retrieval metrics, answers and timings |
-| `docker-compose.yml` | Qdrant and Redis |
+| `docker-compose.yml` | Qdrant, Redis and Phoenix |
 
 # How to run
 
@@ -151,7 +152,7 @@ Hit@10 is the most lenient of the three: it counts a question as found even if o
    pip install -r requirements.txt
    ```
 2. Copy `.env.example` to `.env`, add your `OPENAI_API_KEY`, and set `CACHE_ENABLED=True` to use the Redis cache.
-3. Start Qdrant and Redis:
+3. Start Qdrant, Redis and Phoenix:
    ```
    docker compose up -d
    ```
@@ -162,7 +163,7 @@ Hit@10 is the most lenient of the three: it counts a question as found even if o
    python chunk_documents.py
    python load_to_qdrant.py
    ```
-6. Start the API and open http://127.0.0.1:8000/docs to try it:
+6. Start the API and open http://127.0.0.1:8000/docs to try it. Traces appear at http://127.0.0.1:6006, in the `legal-rag` project (the first start of Phoenix can take a few minutes; it runs without a login, for local use only):
    ```
    python -m uvicorn main:app --port 8000
    ```

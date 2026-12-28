@@ -7,17 +7,18 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-
+from opentelemetry import trace
 from dotenv import load_dotenv
 from fastembed import SparseTextEmbedding
 from openai import OpenAI
 from qdrant_client import QdrantClient, models
 from cache import create_response_cache_key, get_cache, set_cache
-from app_logging import LLMHTTPError, get_custom_message, setup_logging
+from app_logging import get_custom_message, setup_logging
 
 load_dotenv()
 
 logger = logging.getLogger("legal_rag.basic")
+tracer = trace.get_tracer("legal_rag.basic")
 
 COLLECTION = "legal_baseline"
 MODEL_NAME = "text-embedding-3-small"
@@ -26,7 +27,7 @@ LLM_MODEL = "gpt-4o-mini"
 TOP_K = 30
 HYBRID_K = 10
 K_VAL = 60
-LLM_TIMEOUT_SEC = 60.0
+LLM_TIMEOUT_SEC = 15.0
 EVAL_FILE = Path("eval_mrr_topk.json")
 GEN_CSV_FILE = "rag_generation_manual_review_30Q.csv"
 GEN_JSON_FILE = "rag_generation_manual_review_30Q.json"  # the same run with the full chunk text
@@ -42,6 +43,7 @@ CACHE_ENABLED = os.environ.get("CACHE_ENABLED")
 openai_client = OpenAI()
 bm25 = SparseTextEmbedding(model_name=SPARSE_MODEL)
 qdrant = QdrantClient(host="127.0.0.1", port=6333)
+llm_client = openai_client.with_options(max_retries=0)
 
 # Module-level (not indented) so the prompt has no stray leading spaces.
 SYSTEM_INSTRUCTIONS = """You are a precise legal assistant. Answer using ONLY the sources inside the context tags. Each source has an id such as S1, S2.
@@ -104,41 +106,25 @@ def generate_answer_stream(user_question: str, points: list[dict]):
 
     user_message = f"<context>\n{context_string}\n</context>\n\nQuestion: {user_question}"
 
-    payload = {
-        "model": LLM_MODEL,
-        "temperature": 0,
-        "stream": True,
-        "messages": [
+    response = llm_client.chat.completions.create(
+        model=LLM_MODEL,
+        temperature=0,
+        timeout=LLM_TIMEOUT_SEC,
+        stream=True,
+        messages=[
             {"role": "system", "content": SYSTEM_INSTRUCTIONS},
             {"role": "user", "content": user_message},
         ],
-    }
+    )
 
-    with openai_client._client.stream(
-        "POST",
-        "/chat/completions",
-        headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
-        json=payload,
-        timeout=LLM_TIMEOUT_SEC,
-    ) as response:
-        if response.status_code != 200:
-            error_body = response.read().decode("utf-8", errors="replace")
-            raise LLMHTTPError(response.status_code, error_body)
+    for chunk in response:
+        if not chunk.choices:
+            continue
 
-        for line in response.iter_lines():
-            if not line or not line.startswith("data: "):
-                continue
-
-            data_str = line.removeprefix("data: ")
-            if data_str == "[DONE]":
-                break
-
-            chunk = json.loads(data_str)
-            choices = chunk.get("choices", [])
-            if choices:
-                token = choices[0].get("delta", {}).get("content")
-                if token:
-                    yield token
+        token = chunk.choices[0].delta.content
+        if not token:
+            continue
+        yield token
 
 
 # ---------- citation helpers (used after generation) ----------
@@ -224,39 +210,43 @@ def rag_pipeline_stream(question: str,use_cache:bool,request_id: str | None = No
                 log["status"] = "ok"
                 yield "data: [DONE]\n\n"
                 return
+                
+        with tracer.start_as_current_span("retrieve") as span:
+            # 1. Dense search
+            dense_query = openai_client.embeddings.create(
+                model=MODEL_NAME, input=[question]
+            ).data[0].embedding
 
-        # 1. Dense search
-        dense_query = openai_client.embeddings.create(
-            model=MODEL_NAME, input=[question]
-        ).data[0].embedding
+            dense_hits = qdrant.query_points(
+                collection_name=COLLECTION,
+                query=dense_query,
+                using="dense",
+                limit=TOP_K,
+                with_payload=True,
+            ).points
 
-        dense_hits = qdrant.query_points(
-            collection_name=COLLECTION,
-            query=dense_query,
-            using="dense",
-            limit=TOP_K,
-            with_payload=True,
-        ).points
+            # 2. Sparse search
+            embedding = next(iter(bm25.query_embed(question)))
+            sparse_query = models.SparseVector(
+                indices=embedding.indices.tolist(), values=embedding.values.tolist()
+            )
 
-        # 2. Sparse search
-        embedding = next(iter(bm25.query_embed(question)))
-        sparse_query = models.SparseVector(
-            indices=embedding.indices.tolist(), values=embedding.values.tolist()
-        )
+            sparse_hits = qdrant.query_points(
+                collection_name=COLLECTION,
+                query=sparse_query,
+                using="sparse",
+                limit=TOP_K,
+                with_payload=True,
+            ).points
 
-        sparse_hits = qdrant.query_points(
-            collection_name=COLLECTION,
-            query=sparse_query,
-            using="sparse",
-            limit=TOP_K,
-            with_payload=True,
-        ).points
+            # 3. RRF Fusion (frozen at TOP_K=30 -> HYBRID_K=10)
+            top_docs = RRF_fetch(dense_hits, sparse_hits, top_k=HYBRID_K)
+            for i, pt in enumerate(top_docs, start=1):
+                pt["id"] = f"S{i}"
+                sources_by_id[pt["id"]] = pt
 
-        # 3. RRF Fusion (frozen at TOP_K=30 -> HYBRID_K=10)
-        top_docs = RRF_fetch(dense_hits, sparse_hits, top_k=HYBRID_K)
-        for i, pt in enumerate(top_docs, start=1):
-            pt["id"] = f"S{i}"
-            sources_by_id[pt["id"]] = pt
+            span.set_attribute("openinference.span.kind", "RETRIEVER")
+            span.set_attribute("sources", len(top_docs))
 
         retrieval_sec = time.perf_counter() - pipeline_start
         log["sources"] = len(top_docs)

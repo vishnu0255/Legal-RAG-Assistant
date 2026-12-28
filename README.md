@@ -12,7 +12,7 @@ It has two routes, both measured on the same 30 questions:
 - **Basic:** one hybrid search, one answer, streamed as it is written.
 - **Agentic (LangGraph):** rewrites the question, splits it if it needs two documents, and checks its own answer before showing it.
 
-**Stack:** Python, Qdrant, OpenAI (gpt-4o-mini), BM25, LangGraph, FastAPI, Redis, Docker
+**Stack:** Python, Qdrant, OpenAI (gpt-4o-mini), BM25, LangGraph, FastAPI, Redis, Phoenix, Docker
 
 # Results
 30 questions: 26 in scope and 4 out of scope. One run per route, cache off, answers scored by hand.
@@ -52,7 +52,7 @@ Full evaluation and design notes: [docs/DETAILS.md](docs/DETAILS.md)
 - **Input:** blank questions and obvious prompt injection attempts are rejected before any search or LLM call.
 - **Output:** citations are checked against the retrieved sources, and every answer comes with an "Information only, not legal advice" notice.
 
-**Also included:** a Redis answer cache, streaming, JSON logs with request ids, and safe error messages.
+**Also included:** a Redis answer cache, streaming, JSON logs with request ids, Phoenix tracing, and safe error messages.
 
 # Design decisions
 - **Hybrid search:** BM25 matches exact legal terms, dense search matches meaning. MRR: hybrid 0.74, dense 0.72, BM25 0.68.
@@ -75,7 +75,7 @@ Full evaluation and design notes: [docs/DETAILS.md](docs/DETAILS.md)
    ```
    pip install -r requirements.txt
    ```
-2. Start Qdrant and Redis, then load the documents:
+2. Start Qdrant, Redis and Phoenix, then load the documents:
    ```
    docker compose up -d
    python extract_text.py pymupdf

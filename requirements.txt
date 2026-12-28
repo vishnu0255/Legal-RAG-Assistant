@@ -14,3 +14,6 @@ redis
 FlagEmbedding
 langgraph
 python-dotenv
+arize-phoenix-otel
+openinference-instrumentation-langchain
+openinference-instrumentation-openai

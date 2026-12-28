@@ -22,18 +22,20 @@ services:
       - redis_data:/data
     restart: unless-stopped
 
-  # 🐇 ASYNCHRONOUS TELEMETRY BUS: Fire-and-forget message broker for background evaluations
-  rabbitmq:
-    image: rabbitmq:3.12-management-alpine
-    container_name: rag_message_broker
+  # 🐇 PHOENIX : TRACING: shows each pipeline step, with its time and prompt
+  phoenix:
+    image: arizephoenix/phoenix:version-23.3.0
+    container_name: rag_phoenix
     ports:
-      - "127.0.0.1:5672:5672"   # Broker core connection network wire protocol
-      - "127.0.0.1:15672:15672" # Web Administration Dashboard Console (guest / guest credentials)
+      - "127.0.0.1:6006:6006"   # Phoenix web page and HTTP trace collector
     volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
+      - phoenix_data:/var/lib/phoenix
     restart: unless-stopped
+    environment: 
+      - PHOENIX_WORKING_DIR=/var/lib/phoenix
+      - PHOENIX_ENABLE_AUTH=false
 
 volumes:
   qdrant_data:
   redis_data:
-  rabbitmq_data:
+  phoenix_data:

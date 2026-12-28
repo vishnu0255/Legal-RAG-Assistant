@@ -10,8 +10,10 @@ from typing import Literal
 import logging
 from guardrails import is_prompt_injection,with_disclaimer
 from cache import redis_client
+from phoenix.otel import register
 
 setup_logging()
+tracer_provider = register(project_name="legal-rag",endpoint="http://127.0.0.1:6006/v1/traces",batch=True,auto_instrument=True)
 logger = logging.getLogger("legal_rag.api")
 
 app = FastAPI(
