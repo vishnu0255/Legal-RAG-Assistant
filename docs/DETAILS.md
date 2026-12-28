@@ -20,9 +20,9 @@ Stack: Python, Qdrant, OpenAI (gpt-4o-mini, text-embedding-3-small), BM25 (faste
   - **Agentic route (LangGraph):** query rewriting, decomposition for cross-document questions, self-check, and a circuit breaker with at most 2 retries and a 30-second limit
   - **Guardrails:** blank questions and prompt injection phrases are rejected with a 400 before any search or LLM call; citations are checked against the retrieved sources, and a basic answer with an invalid citation is logged and not cached; every answer stream starts with a disclaimer
   - **Streaming (SSE):** basic streams the answer; agentic streams its progress, then the final answer once it is checked
-  - **Redis answer cache:** versioned keys (route, prompt or agentic version, model, retrieval settings), 1-day expiry; evaluation runs never use it
+  - **Redis answer cache:** versioned keys (route, prompt or agentic version, model, retrieval settings), 1-day expiry; evaluation runs never use it. If Redis is down, questions are still answered
   - **FastAPI:** one `/query` endpoint with a `route` parameter, and a 500-character question limit
-  - **JSON logging:** one line per request with a request id; users see a safe message, never the raw error
+  - **JSON logging:** one summary line per request with a request id and the cache result (hit, miss, error or off), written to the terminal and to `logs/app.log`; users see a safe message, never the raw error
   - **Evaluation harness:** 30 questions with gold pages; a separate script for each route, with hit@10, MRR@10 and recall@10 calculated by one shared function (`eval_metrics.py`); answers reviewed by hand
 
 # System Architecture
