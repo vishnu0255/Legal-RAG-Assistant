@@ -4,27 +4,15 @@ import os
 import time
 from pathlib import Path
 
-from dotenv import load_dotenv
 from fastembed import SparseTextEmbedding
 from fastembed.rerank.cross_encoder import TextCrossEncoder
 from openai import OpenAI
 from qdrant_client import QdrantClient, models
-
+from config import COLLECTION,MODEL_NAME,SPARSE_MODEL,TOP_K,HYBRID_K,K_VAL
 from eval_metrics import score_sources
 
-load_dotenv()
-
-COLLECTION = "legal_baseline"
-MODEL_NAME = "text-embedding-3-small"
-SPARSE_MODEL = "Qdrant/bm25"
-TOP_K = 30
-HYBRID_K = 10
-K_VAL = 60  # Standard RRF constant
 FILE_PATH = Path("eval_mrr_topk.json")
 CSV_FILE = "basic_rag_eval_metrics.csv"
-
-if not os.getenv("OPENAI_API_KEY"):
-    raise SystemExit("OPENAI_API_KEY not found - add it to your .env file or set it in the environment")
 
 openai_client = OpenAI()
 encoder_bge = TextCrossEncoder(model_name="BAAI/bge-reranker-base")

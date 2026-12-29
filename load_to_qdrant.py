@@ -4,20 +4,13 @@ Run this only when the chunks or the collection settings change; use search_qdra
 Needs:    Docker running (docker compose up -d) and OPENAI_API_KEY in a .env file (or the environment)
 """
 import json
-import os
 from pathlib import Path
-
-from dotenv import load_dotenv
 from fastembed import SparseTextEmbedding
 from openai import OpenAI
 from qdrant_client import QdrantClient, models
-
-load_dotenv()  # reads OPENAI_API_KEY from a .env file in the project folder
+from config import COLLECTION,MODEL_NAME,SPARSE_MODEL
 
 CHUNKS_PATH = Path("documents/chunks/chunks_baseline.jsonl")  # use your own folder
-COLLECTION = "legal_baseline"
-MODEL_NAME = "text-embedding-3-small"
-SPARSE_MODEL = "Qdrant/bm25"   # local keyword model, no API key needed
 VECTOR_SIZE = 1536             # must match the dense embedding model
 BATCH_SIZE = 64                # chunks per embedding request and per upsert
 
@@ -86,8 +79,6 @@ def make_point(chunk: dict, dense_vector: list, sparse_embedding) -> models.Poin
 
 
 def main():
-    if not os.getenv("OPENAI_API_KEY"):
-        raise SystemExit("OPENAI_API_KEY not found - add it to your .env file or set it in the environment")
     chunks = load_chunks(CHUNKS_PATH)
     print(f"Loaded {len(chunks)} chunks from {CHUNKS_PATH}")
     unknown = {c["doc_id"] for c in chunks} - set(DOC_TYPES)

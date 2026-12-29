@@ -1,45 +1,28 @@
 import csv
 import json
 import logging
-import os
 import re
 import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 from opentelemetry import trace
-from dotenv import load_dotenv
 from fastembed import SparseTextEmbedding
 from openai import OpenAI
 from qdrant_client import QdrantClient, models
 from cache import create_response_cache_key, get_cache, set_cache
 from app_logging import get_custom_message, setup_logging
-
-load_dotenv()
+from config import COLLECTION,MODEL_NAME,SPARSE_MODEL,TOP_K,HYBRID_K,K_VAL,LLM_MODEL,LLM_TIMEOUT_SEC,CACHE_TTL_SEC,CACHE_ENABLED
 
 logger = logging.getLogger("legal_rag.basic")
 tracer = trace.get_tracer("legal_rag.basic")
 
-COLLECTION = "legal_baseline"
-MODEL_NAME = "text-embedding-3-small"
-SPARSE_MODEL = "Qdrant/bm25"
-LLM_MODEL = "gpt-4o-mini"
-TOP_K = 30
-HYBRID_K = 10
-K_VAL = 60
-LLM_TIMEOUT_SEC = 15.0
 EVAL_FILE = Path("eval_mrr_topk.json")
 GEN_CSV_FILE = "rag_generation_manual_review_30Q.csv"
 GEN_JSON_FILE = "rag_generation_manual_review_30Q.json"  # the same run with the full chunk text
 PROMPT_VERSION = 3.1
-CACHE_TTL_SEC = 86400
 CACHE_VERSION = f"v{PROMPT_VERSION}|{LLM_MODEL}|{TOP_K}|{HYBRID_K}"
 
-if not os.getenv("OPENAI_API_KEY"):
-    raise SystemExit("OPENAI_API_KEY not found - add it to your .env file or set it in the environment")
-
-OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
-CACHE_ENABLED = os.environ.get("CACHE_ENABLED")
 openai_client = OpenAI()
 bm25 = SparseTextEmbedding(model_name=SPARSE_MODEL)
 qdrant = QdrantClient(host="127.0.0.1", port=6333)

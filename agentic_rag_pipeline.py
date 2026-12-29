@@ -1,10 +1,7 @@
-import os
 import re
 import json
 import time
 import logging
-
-from dotenv import load_dotenv
 from typing_extensions import TypedDict
 from openai import OpenAI
 from fastembed import SparseTextEmbedding
@@ -13,26 +10,13 @@ from langgraph.graph import StateGraph, START, END
 from itertools import zip_longest
 from app_logging import get_custom_message, setup_logging
 from cache import create_response_cache_key, get_cache, set_cache
+from config import COLLECTION,MODEL_NAME,SPARSE_MODEL,TOP_K,HYBRID_K,K_VAL,LLM_MODEL,LLM_TIMEOUT_SEC,CACHE_TTL_SEC,CACHE_ENABLED
 
-load_dotenv()
-if not os.getenv("OPENAI_API_KEY"):
-    raise SystemExit("OPENAI_API_KEY not found - add it to your .env file or set it in the environment")
-
-COLLECTION = "legal_baseline"
-MODEL_NAME = "text-embedding-3-small"
-SPARSE_MODEL = "Qdrant/bm25"
-LLM_MODEL = "gpt-4o-mini"
-TOP_K = 30
-HYBRID_K = 10
-K_VAL = 60
-LLM_TIMEOUT_SEC = 15.0          # one LLM call
 EMBED_TIMEOUT_SEC = 5.0         # one embedding call
 QUESTION_TIME_LIMIT_SEC = 30.0  # the whole question
 MIN_CALL_SEC = 1.0              # do not start an LLM call with less time than this left
 MAX_SUB_QUERIES = 3
 MAX_RETRIES = 2
-CACHE_ENABLED = os.environ.get("CACHE_ENABLED")
-CACHE_TTL_SEC = 86400
 AGENTIC_VERSION = "v3"  # change this whenever any prompt or rule in this file changes
 CACHE_VERSION = f"{AGENTIC_VERSION}|{LLM_MODEL}|{TOP_K}|{HYBRID_K}"
 NOT_FOUND_MSG = "Answer not found. The documents do not contain enough information to answer this question."
@@ -381,6 +365,7 @@ def decomposer_node(state: State):
             ],
         )
         result = json.loads(response.choices[0].message.content)
+
     except Exception as e:
         logger.warning("Decomposition failed, using single query: %s", e)
         return fallback
