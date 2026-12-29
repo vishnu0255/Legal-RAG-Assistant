@@ -15,24 +15,23 @@ It has two routes, both measured on the same 30 questions:
 **Stack:** Python, Qdrant, OpenAI (gpt-4o-mini), BM25, LangGraph, FastAPI, Redis, Phoenix, Docker
 
 # Results
-30 questions: 26 in scope and 4 out of scope. One run per route, cache off, answers scored by hand.
+30 questions: 26 in scope and 4 out of scope. One run per route, cache off.
 
 | | Basic | Agentic |
 |---|---|---|
 | Hit@10: at least one gold page in the top 10 | **0.96** (25/26) | 0.88 (23/26) |
-| MRR@10: how high the first gold page ranks | **0.74** | 0.62 |
-| Recall@10: share of all gold pages found | **0.75** | 0.68 |
-| Answers: success / partial / failure | 13 / 16 / 1 | 12 / 16 / 2 |
-| Total time, median (slowest) | **2.9 s** (5.4 s) | 9.2 s (26.0 s) |
+| MRR@10: how high the first gold page ranks | **0.74** | 0.60 |
+| Recall@10: share of all gold pages found | **0.75** | 0.71 |
+| Answers: success / partial / failure | 12 / 17 / 1 | 12 / 16 / 2 |
+| Total time, median | **2.8 s** | 7.4 s |
 | First words, median | **1.5 s** | after the checks finish |
 
-- **Basic is the better default today:** it retrieves better, answers about as well, and is about 3 times faster.
-- **The two extra misses in the agentic route:** one question lost its key words in the rewrite, and one was split into sub-queries that missed the page.
-- **Faithfulness:** 23 of 30 basic answers and 24 of 30 agentic answers stay true to the retrieved text. The others misstate something in it, for example by giving a lawyer's argument as the court's view.
+- **Basic is the better default today:** it retrieves better, answers about as well, and is about 2.6 times faster.
+- **Retrieval misses:** basic missed 1 of 26 questions and agentic missed 3. Two of those lost key words in the rewrite, and one was split into sub-queries that missed the page.
 - **Out of scope:** neither route made up an answer to any of the 4 questions.
 
 **What I learned**
-- **Rewriting hurt more than it helped.** Of 17 rewritten questions, recall fell on 4 and rose on 1.
+- **Rewriting hurt more than it helped.** Of 17 rewritten questions, recall fell on 4 and rose on 2.
 - **Splitting alone does not fix cross-document questions.** Each part searched the right document, but often still missed the right section.
 - **The self-check misses missing information.** It often reports full coverage when a needed chunk was never retrieved.
 
@@ -49,7 +48,7 @@ Full evaluation and design notes: [docs/DETAILS.md](docs/DETAILS.md)
 - **"Couldn't verify" + top 3 sources:** the answer still fails the self-check after 2 retries, a step fails, or 30 seconds run out.
 
 **Guardrails**
-- **Input:** blank questions and obvious prompt injection attempts are rejected before any search or LLM call.
+- **Input:** blank questions, questions over 500 characters and obvious prompt injection attempts are rejected before any search or LLM call.
 - **Output:** citations are checked against the retrieved sources, and every answer comes with an "Information only, not legal advice" notice.
 
 **Also included:** a Redis answer cache, streaming, JSON logs with request ids, Phoenix tracing, and safe error messages.
@@ -65,8 +64,6 @@ Full evaluation and design notes: [docs/DETAILS.md](docs/DETAILS.md)
 - Page-level scoring is lenient: the wrong chunk on the right page still gets credit.
 - Small evaluation: 30 questions, one run per route, one reviewer. Agentic results vary between runs.
 - The prompt injection check matches known phrases, so a reworded attack can get through.
-
-**Next:** structure-aware chunking (one section per chunk), a decision on the rewriter, and searching again on a retry.
 
 # How to run
 **You need:** Python 3.10+, Docker, an OpenAI API key, and the PDFs listed below in `documents/raw_pdfs/`.
