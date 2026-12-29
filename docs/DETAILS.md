@@ -8,8 +8,8 @@ It has two routes, and both are measured on the same 30 questions:
 Stack: Python, Qdrant, OpenAI (gpt-4o-mini, text-embedding-3-small), BM25 (fastembed), LangGraph, FastAPI, Redis, Phoenix, Docker
 
 # Results in short
-- **The basic route is the better default today.** It retrieves better (recall@10 0.75 vs 0.68), its answers are about as good, and it is about 3 times faster (median 2.9 s vs 9.2 s).
-- **The agentic route is not a clear gain yet.** Compared with basic, its results were better on 3 questions, the same on 16, worse on 10 and mixed on 1. The main cause found so far is the query rewriter, which can remove words that match the source.
+- **The basic route is the better default today.** It retrieves better (recall@10 0.75 vs 0.71, MRR@10 0.74 vs 0.60), its answers are about as good, and it is about 2.6 times faster (median 2.8 s vs 7.4 s).
+- **The agentic route is not a clear gain yet.** Compared with basic, its results were better on 5 questions, the same on 15, worse on 9 and mixed on 1. The main cause found so far is the query rewriter, which can remove words that match the source.
 - **Most answers that fall short are incomplete, not invented.** The usual cause is a missing chunk, or a retrieved chunk the model did not use.
 
 # Features
@@ -18,19 +18,19 @@ Stack: Python, Qdrant, OpenAI (gpt-4o-mini, text-embedding-3-small), BM25 (faste
   - **Grounded answers with citations:** short source ids, checked in code against the retrieved sources, then shown as [Doc, Page, Chunk]
   - **Refusal handling:** "Answer not found." when the sources do not have the answer
   - **Agentic route (LangGraph):** query rewriting, decomposition for cross-document questions, self-check, and a circuit breaker with at most 2 retries and a 30-second limit
-  - **Guardrails:** blank questions and prompt injection phrases are rejected with a 400 before any search or LLM call; citations are checked against the retrieved sources, and a basic answer with an invalid citation is logged and not cached; every answer stream starts with a disclaimer
+  - **Guardrails:** blank questions, questions over 500 characters and prompt injection phrases are rejected (400 or 422) before any search or LLM call; citations are checked against the retrieved sources, and a basic answer with an invalid citation is logged and not cached; every answer stream starts with a disclaimer
   - **Streaming (SSE):** basic streams the answer; agentic streams its progress, then the final answer once it is checked
   - **Redis answer cache:** versioned keys (route, prompt or agentic version, model, retrieval settings), 1-day expiry; evaluation runs never use it. If Redis is down, questions are still answered
-  - **FastAPI:** one `/query` endpoint with a `route` parameter, and a 500-character question limit
+  - **FastAPI:** one `/query` endpoint with a `route` parameter
   - **JSON logging:** one summary line per request with a request id and the cache result (hit, miss, error or off), written to the terminal and to `logs/app.log`; users see a safe message, never the raw error
   - **Tracing (Phoenix):** each API request is one trace. It shows the time of each step: retrieval and the LLM call in basic, every graph step in agentic. LLM calls include the full prompt and reply, and traces are sent in the background
-  - **Evaluation harness:** 30 questions with gold pages; a separate script for each route, with hit@10, MRR@10 and recall@10 calculated by one shared function (`eval_metrics.py`); answers reviewed by hand
+  - **Evaluation harness:** 30 questions with gold pages; a separate script for each route, with hit@10, MRR@10 and recall@10 calculated by one shared function (`eval_metrics.py`)
 
 # System Architecture
 - **Offline ingestion:** PDF → PyMuPDF extraction and cleaning → 512-token chunks → dense + BM25 vectors → Qdrant (682 chunks)
 - **Basic route:** question → cache check → hybrid search (top 10) → gpt-4o-mini → cited answer
 - **Agentic route:** question → cache check → rewriter → decomposer → hybrid search (top 10) → generate → self-check → circuit breaker → final answer, or back to generate
-- **Offline evaluation:** 30 questions with gold pages → retrieval metrics → answers from both routes → manual scoring
+- **Offline evaluation:** 30 questions with gold pages → retrieval metrics → answers from both routes → manual review
 
 **How the agentic route decides**
 
@@ -54,43 +54,45 @@ Stack: Python, Qdrant, OpenAI (gpt-4o-mini, text-embedding-3-small), BM25 (faste
 | Metric | Basic | Agentic |
 |---|---|---|
 | Hit@10: at least one gold page in the top 10 | **0.96** (25/26) | 0.88 (23/26) |
-| MRR@10: how high the first gold page ranks | **0.74** | 0.62 |
-| Recall@10: share of all gold pages found | **0.75** | 0.68 |
+| MRR@10: how high the first gold page ranks | **0.74** | 0.60 |
+| Recall@10: share of all gold pages found | **0.75** | 0.71 |
 
-The two extra misses in the agentic route: one question lost its key words in the rewrite, and one was split into sub-queries that missed the page.
+The agentic route missed 3 questions: two lost key words in the rewrite, and one was split into sub-queries that missed the page. It did find the one question basic missed, because it searched only inside the named document.
 
 Hit@10 is the most lenient of the three: it counts a question as found even if only one of several gold pages came back.
-## Answers (all 30 questions, scored by hand)
+
+## Answers (all 30 questions)
 
 | Result | Basic | Agentic |
 |---|---|---|
-| Success | 13 | 12 |
-| Partial | 16 | 16 |
+| Success | 12 | 12 |
+| Partial | 17 | 16 |
 | Failure | 1 | 2 |
 
 - **Success:** correct and complete, or a correct "Answer not found".
 - **Partial:** useful or safe, but something is missing, wrong or could not be verified.
 - **Failure:** does not answer the question that was asked.
-- **Faithfulness:** 23 of 30 basic answers and 24 of 30 agentic answers stay true to the retrieved text. The others misstate something in it, for example by giving a lawyer's argument as the court's view.
+- **Faithfulness:** 21 of 30 basic answers and 22 of 30 agentic answers stay true to the retrieved text. The others misstate something in it, for example by giving a lawyer's argument as the court's view.
 - **Out-of-scope questions:** basic refused all 4 with "Answer not found". Agentic refused 3 and returned "Couldn't verify" for the other. Neither made up an answer.
 
 ## Latency (30 questions, cache off)
 
 | Time | Basic | Agentic |
 |---|---|---|
-| Total, median | **2.9 s** | 9.2 s |
-| Total, fastest to slowest | 1.4 to 5.4 s | 6.4 to 26.0 s |
+| Total, median | **2.8 s** | 7.4 s |
+| Total, fastest to slowest | 1.5 to 12.5 s | 5.3 to 17.8 s |
 | First words of the answer, median | **1.5 s** | after the checks finish |
 
+- The 12.5 s was the first question after a start, and 8 s of it was the search. The next slowest took 6.3 s.
 - In the basic route, retrieval takes 0.6 s at the median. The rest is the model writing the answer.
-- In the agentic route, the 25 questions with no retry took 8.5 s at the median. The 5 with retries took 12.3 to 26.0 s.
+- In the agentic route, the 26 questions with no retry took 7.2 s at the median. The 4 with retries took 12.1 to 17.8 s.
 - The agentic route sends a progress update after each step, so the user is not looking at an empty screen.
 
 ## Key findings
-- **Rewriting hurt more than it helped.** Of the 17 in-scope questions that were rewritten but not split, recall fell on 4, rose on 1 and stayed the same on 12. For example, "elimination *rule* while *creating* bid" became "elimination *criterion* while *submitting* a bid", and the right page dropped out of the top 10.
+- **Rewriting hurt more than it helped.** Of the 17 in-scope questions that were rewritten but not split, recall fell on 4, rose on 2 and stayed the same on 11. For example, "elimination *rule* while *creating* bid" became "elimination *criterion* while *submitting* a bid", and the right page dropped out of the top 10. One of the 2 gains came from searching only inside the named document, not from the new wording.
 - **Splitting alone does not fix cross-document questions.** Each part searched the right document, but the needed section was often still not found. Only 1 of 6 cross-document questions had the right chunk from both documents, the same as basic.
-- **Splitting a single-document question can break it.** One question was split into two searches of the same Act and returned "Answer not found". Splitting only across documents fixed the search (recall 0.5 to 1.0), and the question is now answered, though not fully.
 - **The self-check misses missing information.** It often reports full coverage when a needed chunk was never retrieved.
+- **The agentic route changes between runs, even at temperature 0.** In two runs with the same prompts, basic found the same chunks for every question. In agentic, recall changed on 3 of 26 questions, because the rewriter and decomposer worded or filtered the search differently (MRR@10 0.62, then 0.60; recall@10 0.68, then 0.71). The results here are from the second run.
 - **Refusing is not free.** "Couldn't verify" avoided showing some unsupported claims, but it also cost the slowest responses.
 
 # Design decisions
@@ -130,6 +132,7 @@ Hit@10 is the most lenient of the three: it counts a question as found even if o
 | `extract_text.py` | Extracts and cleans text from the PDFs, page by page (PyMuPDF) |
 | `chunk_documents.py` | Splits pages into 512-token chunks |
 | `load_to_qdrant.py` | Embeds the chunks (dense + BM25) and loads them into Qdrant |
+| `config.py` | Settings shared by the scripts: collection, models, top-k values, timeout and cache |
 | `basic_rag_pipeline.py` | Basic route; also runs the basic answer evaluation |
 | `agentic_rag_pipeline.py` | Agentic route (LangGraph) |
 | `main.py` | FastAPI app: `/query` and `/health` |
