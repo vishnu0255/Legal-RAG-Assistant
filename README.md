@@ -38,9 +38,56 @@ It has two routes, both measured on the same 30 questions:
 Full evaluation and design notes: [docs/DETAILS.md](docs/DETAILS.md)
 
 # How it works
-- **Ingestion:** PDF → text (PyMuPDF) → 512-token chunks → dense + BM25 vectors → Qdrant
-- **Basic:** question → hybrid search (30 dense + 30 BM25, RRF, top 10) → cited answer
-- **Agentic:** question → rewriter → decomposer → hybrid search → generate → self-check → circuit breaker → final answer, or generate again
+**Loading the documents (once)**
+
+```mermaid
+flowchart LR
+    P[5 PDFs] --> T[Text<br/>PyMuPDF] --> K[512-token<br/>chunks] --> E[Dense + BM25<br/>vectors] --> D[(Qdrant)]
+
+    classDef store fill:#fff3cd,stroke:#b58900,color:#222
+    class D store
+```
+
+**Answering a question**
+
+```mermaid
+flowchart TD
+    Q([Question + route]) --> G[Input guardrails<br/>blank, length, injection]
+    G -->|blocked| X([Rejected: 400 or 422])
+    G -->|passed| C[(Redis cache)]
+    C -->|hit| H([Disclaimer +<br/>saved answer])
+    C -->|miss, basic| B1[Hybrid search in Qdrant<br/>top 10]
+    C -->|miss, agentic| R1[Rewriter]
+
+    B1 --> B2[Generate<br/>streamed live]
+    B2 --> B3[Output guardrail<br/>citation check]
+    B3 --> A1([Disclaimer + cited answer<br/>or Answer not found])
+
+    R1 --> R2[Decomposer]
+    R2 --> R3[Hybrid search in Qdrant<br/>top 10]
+    R3 --> R4[Generate]
+    R4 --> R5[Self-check<br/>+ citation check]
+    R5 --> R6{Circuit<br/>breaker}
+    R6 -->|retry, max 2| R4
+    R6 -->|passed, full| A2([Disclaimer +<br/>cited answer])
+    R6 -->|passed, partial| A3([Disclaimer + cited answer<br/>+ Not covered note])
+    R6 -->|no answer in chunks| N([Disclaimer +<br/>Answer not found])
+    R6 -->|not verified| V([Disclaimer + Couldn't verify<br/>+ top 3 sources])
+
+    classDef store fill:#fff3cd,stroke:#b58900,color:#222
+    classDef check fill:#e2ecff,stroke:#3b6fd4,color:#222
+    classDef done fill:#dff5e3,stroke:#2e8b57,color:#222
+    class C store
+    class G,B3,R5,R6 check
+    class X,H,A1,A2,A3,N,V done
+```
+
+Blue boxes are checks, and green boxes are what the user gets.
+
+- **Hybrid search:** 30 dense + 30 BM25 results from Qdrant, combined with RRF, top 10 kept.
+- **Rewriter and decomposer:** the first rewords everyday language into legal terms, the second splits a question only if it needs two different documents.
+- **Retry:** writes the answer again from the same chunks. It does not search again.
+- **Tracing:** every API request is traced in Phoenix, step by step.
 
 **What the agentic user sees**
 - **The answer:** the chunks cover the question and the self-check finds no problem. If they cover only part of it, a "Not covered" note is added.
@@ -49,9 +96,9 @@ Full evaluation and design notes: [docs/DETAILS.md](docs/DETAILS.md)
 
 **Guardrails**
 - **Input:** blank questions, questions over 500 characters and obvious prompt injection attempts are rejected before any search or LLM call.
-- **Output:** citations are checked against the retrieved sources, and every answer comes with an "Information only, not legal advice" notice.
+- **Output:** citations are checked against the retrieved sources, and every answer comes with an "Information only, not legal advice" notice. If a citation is invalid, basic logs it and does not cache the answer, and agentic treats it as a failed check.
 
-**Also included:** a Redis answer cache, streaming, JSON logs with request ids, Phoenix tracing, and safe error messages.
+**Also included:** a Redis answer cache, streaming, JSON logs with request ids, and safe error messages.
 
 # Design decisions
 - **Hybrid search:** BM25 matches exact legal terms, dense search matches meaning. MRR: hybrid 0.74, dense 0.72, BM25 0.68.
