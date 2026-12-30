@@ -40,47 +40,11 @@ Full evaluation and design notes: [docs/DETAILS.md](docs/DETAILS.md)
 # How it works
 **Loading the documents (once)**
 
-```mermaid
-flowchart LR
-    P[5 PDFs] --> T[Text<br/>PyMuPDF] --> K[512-token<br/>chunks] --> E[Dense + BM25<br/>vectors] --> D[(Qdrant)]
-
-    classDef store fill:#fff3cd,stroke:#b58900,color:#222
-    class D store
-```
+<img src="docs/ingestion_diagram.png" alt="Ingestion: 5 PDFs, text with PyMuPDF, 512-token chunks, dense and BM25 vectors, Qdrant" width="700">
 
 **Answering a question**
 
-```mermaid
-flowchart TD
-    Q([Question + route]) --> G[Input guardrails<br/>blank, length, injection]
-    G -->|blocked| X([Rejected: 400 or 422])
-    G -->|passed| C[(Redis cache)]
-    C -->|hit| H([Disclaimer +<br/>saved answer])
-    C -->|miss, basic| B1[Hybrid search in Qdrant<br/>top 10]
-    C -->|miss, agentic| R1[Rewriter]
-
-    B1 --> B2[Generate<br/>streamed live]
-    B2 --> B3[Output guardrail<br/>citation check]
-    B3 --> A1([Disclaimer + cited answer<br/>or Answer not found])
-
-    R1 --> R2[Decomposer]
-    R2 --> R3[Hybrid search in Qdrant<br/>top 10]
-    R3 --> R4[Generate]
-    R4 --> R5[Self-check<br/>+ citation check]
-    R5 --> R6{Circuit<br/>breaker}
-    R6 -->|retry, max 2| R4
-    R6 -->|passed, full| A2([Disclaimer +<br/>cited answer])
-    R6 -->|passed, partial| A3([Disclaimer + cited answer<br/>+ Not covered note])
-    R6 -->|no answer in chunks| N([Disclaimer +<br/>Answer not found])
-    R6 -->|not verified| V([Disclaimer + Couldn't verify<br/>+ top 3 sources])
-
-    classDef store fill:#fff3cd,stroke:#b58900,color:#222
-    classDef check fill:#e2ecff,stroke:#3b6fd4,color:#222
-    classDef done fill:#dff5e3,stroke:#2e8b57,color:#222
-    class C store
-    class G,B3,R5,R6 check
-    class X,H,A1,A2,A3,N,V done
-```
+<img src="docs/architecture_diagram.png" alt="Architecture: input guardrails, Redis cache, then the basic route or the agentic route with self-check and circuit breaker" width="800">
 
 Blue boxes are checks, and green boxes are what the user gets.
 
